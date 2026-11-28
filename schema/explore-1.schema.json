@@ -1,0 +1,496 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scoutbin.dev/schema/explore-1.schema.json",
+  "title": "explore/1",
+  "description": "The JSON document explore --json writes to stdout: one per call, or the error document on exit 2.",
+  "oneOf": [
+    { "$ref": "#/$defs/errorDocument" },
+    { "$ref": "#/$defs/mapDocument" },
+    { "$ref": "#/$defs/findDocument" },
+    { "$ref": "#/$defs/outlineDocument" },
+    { "$ref": "#/$defs/showDocument" },
+    { "$ref": "#/$defs/refsDocument" },
+    { "$ref": "#/$defs/pluginDocument" },
+    { "$ref": "#/$defs/cacheDocument" }
+  ],
+  "$defs": {
+    "errorDocument": {
+      "type": "object",
+      "required": ["schema", "error"],
+      "properties": {
+        "schema": { "const": "explore/1" },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": {
+              "enum": ["usage", "root", "path", "plugin", "internal"]
+            },
+            "message": { "type": "string" }
+          }
+        }
+      }
+    },
+    "input": {
+      "type": "object",
+      "required": ["flags"],
+      "properties": {
+        "query": { "type": "string" },
+        "selectors": { "type": "array", "items": { "type": "string" } },
+        "scope": { "type": "array", "items": { "type": "string" } },
+        "flags": { "type": "object" }
+      }
+    },
+    "omitted": {
+      "type": "object",
+      "required": ["count", "refs", "next"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 1 },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "next": { "type": "string", "pattern": "^explore " }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["scanned", "skipped", "notSearched"],
+      "properties": {
+        "scanned": { "type": "integer", "minimum": 0 },
+        "skipped": {
+          "type": "object",
+          "properties": {
+            "size": { "type": "integer", "minimum": 1 },
+            "long-lines": { "type": "integer", "minimum": 1 },
+            "encoding": { "type": "integer", "minimum": 1 },
+            "parse": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "notSearched": {
+          "type": "object",
+          "properties": {
+            "ignored": { "type": "integer", "minimum": 1 },
+            "dependency": { "type": "integer", "minimum": 1 },
+            "nested-repo": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["limit", "used"],
+      "properties": {
+        "limit": { "type": "integer", "minimum": 100 },
+        "used": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "location": {
+      "type": "object",
+      "required": ["ref", "path", "line", "end", "tier"],
+      "properties": {
+        "ref": { "type": "string" },
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "end": { "type": "integer", "minimum": 1 },
+        "tier": { "enum": ["parsed", "partial", "text"] },
+        "plugin": { "type": "string" }
+      }
+    },
+    "symbol": {
+      "type": "object",
+      "required": ["name", "kind", "exported"],
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "type": "string" },
+        "tag": { "type": "string" },
+        "container": { "type": "string" },
+        "signature": { "type": "string" },
+        "exported": { "type": "boolean" }
+      }
+    },
+    "findResult": {
+      "type": "object",
+      "required": ["ref", "path", "line", "end", "tier", "match", "preview"],
+      "properties": {
+        "ref": { "type": "string" },
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "end": { "type": "integer", "minimum": 1 },
+        "tier": { "enum": ["parsed", "partial", "text"] },
+        "plugin": { "type": "string" },
+        "match": { "enum": ["symbol", "path", "content", "fuzzy"] },
+        "symbol": { "$ref": "#/$defs/symbol" },
+        "preview": { "type": "string" }
+      }
+    },
+    "refsResult": {
+      "type": "object",
+      "required": ["ref", "path", "line", "end", "tier", "match", "preview"],
+      "properties": {
+        "ref": { "type": "string" },
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "end": { "type": "integer", "minimum": 1 },
+        "tier": { "enum": ["parsed", "partial", "text"] },
+        "plugin": { "type": "string" },
+        "match": { "enum": ["reference", "token"] },
+        "enclosing": { "$ref": "#/$defs/symbol" },
+        "preview": { "type": "string" }
+      }
+    },
+    "outlineSymbol": {
+      "type": "object",
+      "required": ["ref", "line", "end", "name", "kind", "exported"],
+      "properties": {
+        "ref": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "end": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string" },
+        "kind": { "type": "string" },
+        "tag": { "type": "string" },
+        "container": { "type": "string" },
+        "signature": { "type": "string" },
+        "exported": { "type": "boolean" },
+        "children": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/outlineSymbol" }
+        }
+      }
+    },
+    "outlineFile": {
+      "type": "object",
+      "required": ["path", "tier", "symbols"],
+      "properties": {
+        "path": { "type": "string" },
+        "tier": { "enum": ["parsed", "partial", "text"] },
+        "symbols": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/outlineSymbol" }
+        }
+      }
+    },
+    "outlineDirectory": {
+      "type": "object",
+      "required": ["path", "files"],
+      "properties": {
+        "path": { "type": "string" },
+        "files": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "showResult": {
+      "type": "object",
+      "required": ["ref", "path", "line", "end", "tier", "lines"],
+      "properties": {
+        "ref": { "type": "string" },
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "end": { "type": "integer", "minimum": 1 },
+        "tier": { "enum": ["parsed", "partial", "text"] },
+        "plugin": { "type": "string" },
+        "symbol": { "$ref": "#/$defs/symbol" },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["n", "text"],
+            "properties": {
+              "n": { "type": "integer", "minimum": 1 },
+              "text": { "type": "string" }
+            }
+          }
+        },
+        "folded": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["line", "end", "next"],
+            "properties": {
+              "line": { "type": "integer", "minimum": 1 },
+              "end": { "type": "integer", "minimum": 1 },
+              "next": { "type": "string", "pattern": "^explore " }
+            }
+          }
+        },
+        "also": { "type": "array", "items": { "type": "string" } },
+        "alsoMore": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "mapResult": {
+      "type": "object",
+      "required": ["languages"],
+      "properties": {
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "tier", "files"],
+            "properties": {
+              "name": { "type": "string" },
+              "tier": { "enum": ["parsed", "text"] },
+              "files": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "manifests": { "type": "array", "items": { "type": "string" } },
+        "build": { "type": "array", "items": { "type": "string" } },
+        "entryPoints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["ref", "reason"],
+            "properties": {
+              "ref": { "type": "string" },
+              "reason": { "type": "string" }
+            }
+          }
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["pattern", "files"],
+            "properties": {
+              "pattern": { "type": "string" },
+              "files": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "tree": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "files", "symbols"],
+            "properties": {
+              "path": { "type": "string" },
+              "files": { "type": "integer", "minimum": 0 },
+              "symbols": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "topFiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "symbols"],
+            "properties": {
+              "path": { "type": "string" },
+              "symbols": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "pluginResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "name",
+            "version",
+            "kind",
+            "extensions",
+            "filenames",
+            "status"
+          ],
+          "properties": {
+            "name": { "type": "string" },
+            "version": { "type": "string" },
+            "kind": { "enum": ["language", "query"] },
+            "extensions": { "type": "array", "items": { "type": "string" } },
+            "filenames": { "type": "array", "items": { "type": "string" } },
+            "status": { "enum": ["ok", "modified", "invalid", "old-format"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["fixture", "pass", "diff"],
+          "properties": {
+            "fixture": { "type": "string" },
+            "pass": { "type": "boolean" },
+            "diff": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["name", "path", "action"],
+          "properties": {
+            "name": { "type": "string" },
+            "path": { "type": "string" },
+            "action": {
+              "enum": ["created", "added", "replaced", "removed"]
+            }
+          }
+        }
+      ]
+    },
+    "cacheResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["path", "bytes", "limit", "modules", "files", "secure"],
+          "properties": {
+            "path": { "type": "string" },
+            "bytes": { "type": "integer", "minimum": 0 },
+            "limit": { "type": "integer", "minimum": 0 },
+            "modules": { "type": "integer", "minimum": 0 },
+            "files": { "type": "integer", "minimum": 0 },
+            "secure": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["path", "freed"],
+          "properties": {
+            "path": { "type": "string" },
+            "freed": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "mapDocument": {
+      "type": "object",
+      "required": [
+        "schema",
+        "command",
+        "input",
+        "results",
+        "coverage",
+        "budget"
+      ],
+      "properties": {
+        "schema": { "const": "explore/1" },
+        "command": { "const": "map" },
+        "input": { "$ref": "#/$defs/input" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/mapResult" }
+        },
+        "omitted": { "$ref": "#/$defs/omitted" },
+        "coverage": { "$ref": "#/$defs/coverage" },
+        "budget": { "$ref": "#/$defs/budget" }
+      }
+    },
+    "findDocument": {
+      "type": "object",
+      "required": [
+        "schema",
+        "command",
+        "input",
+        "results",
+        "coverage",
+        "budget"
+      ],
+      "properties": {
+        "schema": { "const": "explore/1" },
+        "command": { "const": "find" },
+        "input": { "$ref": "#/$defs/input" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/findResult" }
+        },
+        "omitted": { "$ref": "#/$defs/omitted" },
+        "coverage": { "$ref": "#/$defs/coverage" },
+        "budget": { "$ref": "#/$defs/budget" }
+      }
+    },
+    "outlineDocument": {
+      "type": "object",
+      "required": [
+        "schema",
+        "command",
+        "input",
+        "results",
+        "coverage",
+        "budget"
+      ],
+      "properties": {
+        "schema": { "const": "explore/1" },
+        "command": { "const": "outline" },
+        "input": { "$ref": "#/$defs/input" },
+        "results": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/outlineFile" },
+              { "$ref": "#/$defs/outlineDirectory" }
+            ]
+          }
+        },
+        "omitted": { "$ref": "#/$defs/omitted" },
+        "coverage": { "$ref": "#/$defs/coverage" },
+        "budget": { "$ref": "#/$defs/budget" }
+      }
+    },
+    "showDocument": {
+      "type": "object",
+      "required": [
+        "schema",
+        "command",
+        "input",
+        "results",
+        "coverage",
+        "budget"
+      ],
+      "properties": {
+        "schema": { "const": "explore/1" },
+        "command": { "const": "show" },
+        "input": { "$ref": "#/$defs/input" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/showResult" }
+        },
+        "omitted": { "$ref": "#/$defs/omitted" },
+        "coverage": { "$ref": "#/$defs/coverage" },
+        "budget": { "$ref": "#/$defs/budget" }
+      }
+    },
+    "refsDocument": {
+      "type": "object",
+      "required": [
+        "schema",
+        "command",
+        "input",
+        "results",
+        "coverage",
+        "budget"
+      ],
+      "properties": {
+        "schema": { "const": "explore/1" },
+        "command": { "const": "refs" },
+        "input": { "$ref": "#/$defs/input" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/refsResult" }
+        },
+        "omitted": { "$ref": "#/$defs/omitted" },
+        "coverage": { "$ref": "#/$defs/coverage" },
+        "budget": { "$ref": "#/$defs/budget" }
+      }
+    },
+    "pluginDocument": {
+      "type": "object",
+      "required": ["schema", "command", "input", "results"],
+      "properties": {
+        "schema": { "const": "explore/1" },
+        "command": { "const": "plugin" },
+        "input": { "$ref": "#/$defs/input" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/pluginResult" }
+        }
+      }
+    },
+    "cacheDocument": {
+      "type": "object",
+      "required": ["schema", "command", "input", "results"],
+      "properties": {
+        "schema": { "const": "explore/1" },
+        "command": { "const": "cache" },
+        "input": { "$ref": "#/$defs/input" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/cacheResult" }
+        }
+      }
+    }
+  }
+}
