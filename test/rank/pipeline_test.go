@@ -84,7 +84,7 @@ func find(t *testing.T, files map[string]string, q string, o rank.Options) []ran
 	for _, h := range hits.Files {
 		byPath[h.Path] = h.Hits
 	}
-	eng := engine.New(ctx)
+	eng := engine.New(ctx, "")
 	defer eng.Close(ctx)
 	var ranked []rank.File
 	for _, c := range cands {

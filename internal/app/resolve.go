@@ -119,7 +119,7 @@ func (r *resolver) open(p string) (*source, string, error) {
 	src := &source{path: p, tier: output.TierText, lines: text.NewLines(data)}
 	if l, ok := lang.Detect(path.Base(p), data[:min(len(data), 256)]); ok && text.Inspect(data) == text.Text {
 		if r.eng == nil {
-			r.eng = engine.New(r.ctx)
+			r.eng = engine.New(r.ctx, r.s.compiled)
 		}
 		if f, _, err := r.s.extract(r.ctx, r.eng, l, data); err == nil {
 			src.syms, src.tier = f.Symbols, output.TierParsed

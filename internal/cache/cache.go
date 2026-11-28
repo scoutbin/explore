@@ -98,26 +98,20 @@ type Cache struct {
 	loadOnce sync.Once
 	loaded   manifest // read-only once loaded
 
-	mu     sync.Mutex
-	fresh  manifest // the records of this call
-	dirty  bool
-	stored bool
-	used   map[string]struct{}
-	langs  map[string][sha256.Size]byte
+	mu      sync.Mutex
+	fresh   manifest // the records of this call
+	dirty   bool
+	stored  bool
+	codeDir string
+	used    map[string]struct{}
+	langs   map[string][sha256.Size]byte
 }
 
 // Open creates the directory when needed and checks that it is private to the
 // current user. On a directory that is not, it returns ErrInsecure.
 func Open(cfg Config) (*Cache, error) {
-	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+	if err := ensurePrivate(cfg.Dir); err != nil {
 		return nil, err
-	}
-	info, err := os.Lstat(cfg.Dir)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() || insecure(info) {
-		return nil, ErrInsecure
 	}
 	if cfg.MaxBytes == 0 {
 		cfg.MaxBytes = DefaultMaxBytes
@@ -126,6 +120,30 @@ func Open(cfg Config) (*Cache, error) {
 		cfg: cfg, start: time.Now(),
 		fresh: manifest{}, used: map[string]struct{}{}, langs: map[string][sha256.Size]byte{},
 	}, nil
+}
+
+// CompiledDir returns the directory for the compiled grammars of this build,
+// created and checked like the cache directory. Compiled code is loaded and
+// run as it is, so a directory that is not private to the current user is an
+// error. A nil *Cache returns an empty path, meaning no directory. The
+// directory counts towards the size cap and its files are renewed like the
+// others, so code in use is the last to be pruned.
+func (c *Cache) CompiledDir() (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	sum := sha256.Sum256([]byte(c.cfg.Build))
+	code := filepath.Join(c.cfg.Dir, "code")
+	dir := filepath.Join(code, hex.EncodeToString(sum[:8]))
+	for _, d := range []string{code, dir} {
+		if err := ensurePrivate(d); err != nil {
+			return dir, err
+		}
+	}
+	c.mu.Lock()
+	c.codeDir = dir
+	c.mu.Unlock()
+	return dir, nil
 }
 
 // Lookup returns the result for f when the manifest knows its stat, without
@@ -200,9 +218,26 @@ func (c *Cache) Close() {
 	if c.dirty {
 		c.writeManifest()
 	}
-	if c.stored {
+	if c.codeDir != "" {
+		c.renewCode()
+	}
+	if c.stored || c.codeDir != "" {
 		c.prune()
 	}
+}
+
+// renewCode touches the old compiled code files, which only wazero reads.
+func (c *Cache) renewCode() {
+	now := time.Now()
+	filepath.WalkDir(c.codeDir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil && now.Sub(info.ModTime()) > touchAfter {
+			os.Chtimes(p, now, now)
+		}
+		return nil
+	})
 }
 
 func (c *Cache) manifest() manifest {
@@ -287,6 +322,22 @@ func (c *Cache) langVersion(l lang.Language) [sha256.Size]byte {
 	v := [sha256.Size]byte(h.Sum(nil))
 	c.langs[l.ID] = v
 	return v
+}
+
+// ensurePrivate creates dir when needed and checks that it is a directory,
+// not a link, that only the current user can write to.
+func ensurePrivate(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || insecure(info) {
+		return ErrInsecure
+	}
+	return nil
 }
 
 // writeAtomic makes data appear at p whole or not at all: it is written to a

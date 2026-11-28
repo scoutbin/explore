@@ -32,11 +32,13 @@ const (
 )
 
 // session is the root a call works in, with the file system view that cannot
-// leave it. cache is nil when the call does not use it.
+// leave it. cache is nil when the call does not use it. compiled is the
+// directory for compiled grammars, empty when they are compiled in memory.
 type session struct {
-	root  root.Root
-	fsys  *walk.OSFS
-	cache *cache.Cache
+	root     root.Root
+	fsys     *walk.OSFS
+	cache    *cache.Cache
+	compiled string
 }
 
 func (a *app) open(opts options) (*session, error) {
@@ -48,7 +50,13 @@ func (a *app) open(opts options) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &session{root: r, fsys: fsys, cache: a.openCache(opts, r)}, nil
+	c := a.openCache(opts, r)
+	compiled, err := c.CompiledDir()
+	if err != nil {
+		a.note("warning: compiled code cache ignored: %s: %v", compiled, err)
+		compiled = ""
+	}
+	return &session{root: r, fsys: fsys, cache: c, compiled: compiled}, nil
 }
 
 // openCache returns the cache of the call, or nil with a warning when the

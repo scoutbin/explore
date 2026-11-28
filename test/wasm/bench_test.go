@@ -330,18 +330,13 @@ func BenchmarkCompilationCache(b *testing.B) {
 			open := opens(b, lang)
 			dir := b.TempDir()
 			fresh := func() {
-				cache, err := wazero.NewCompilationCacheWithDir(dir)
-				if err != nil {
-					b.Fatal(err)
-				}
-				rt := wasm.NewRuntime(ctx, wasm.WithCompilationCache(cache))
+				rt := wasm.NewRuntime(ctx, wasm.WithCompilationCacheDir(dir))
 				inst, err := open(ctx, rt)
 				if err != nil {
 					b.Fatal(err)
 				}
 				inst.Close(ctx)
 				rt.Close(ctx)
-				cache.Close(ctx)
 			}
 			fresh()
 			b.ReportAllocs()

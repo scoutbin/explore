@@ -30,7 +30,7 @@ func other() { helper(); helper() }
 func parse(t *testing.T, id, src string) *symbols.File {
 	t.Helper()
 	ctx := context.Background()
-	eng := engine.New(ctx)
+	eng := engine.New(ctx, "")
 	defer eng.Close(ctx)
 	l, ok := lang.ByID(id)
 	if !ok {

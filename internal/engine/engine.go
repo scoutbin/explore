@@ -22,10 +22,16 @@ type Engine struct {
 	pools map[string]*wasm.Pool
 }
 
-// New returns an engine. Close it when done.
-func New(ctx context.Context) *Engine {
+// New returns an engine. Close it when done. A compiledDir keeps compiled
+// grammars between calls and must be private to the current user. Empty means
+// compile in memory.
+func New(ctx context.Context, compiledDir string) *Engine {
+	var opts []wasm.Option
+	if compiledDir != "" {
+		opts = append(opts, wasm.WithCompilationCacheDir(compiledDir))
+	}
 	return &Engine{
-		rt:    wasm.NewRuntime(ctx),
+		rt:    wasm.NewRuntime(ctx, opts...),
 		core:  wasm.NewModule(core.Wasm),
 		pools: map[string]*wasm.Pool{},
 	}

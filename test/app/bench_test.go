@@ -67,3 +67,41 @@ func BenchmarkOutlineDirectory(b *testing.B) {
 		}
 	})
 }
+
+// BenchmarkOutlineFile is the outline of one file the parse cache has not
+// seen, which needs a compiled grammar: compiled in memory with --no-cache, and
+// loaded from the compiled code a first call stored.
+func BenchmarkOutlineFile(b *testing.B) {
+	dir := b.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	src := filepath.Join(dir, "a.go")
+	write := func(n int) {
+		if err := os.WriteFile(src, fmt.Appendf(nil, "package a\n\nfunc F%d() {}\n", n), 0o644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	age(b, dir)
+	for _, tc := range []struct {
+		name  string
+		extra []string
+	}{{"no-cache", []string{"--no-cache"}}, {"compiled-cache", nil}} {
+		b.Run(tc.name, func(b *testing.B) {
+			cacheDir := b.TempDir()
+			args := append([]string{"outline", "a.go"}, tc.extra...)
+			write(-1)
+			runCached(b, dir, cacheDir, testBuild, args...)
+			b.ResetTimer()
+			for i := range b.N {
+				b.StopTimer()
+				write(i)
+				b.StartTimer()
+				runCached(b, dir, cacheDir, testBuild, args...)
+			}
+		})
+	}
+}
