@@ -209,7 +209,7 @@ func (o *outliner) next(k int) string {
 	if o.depth != 1 {
 		args = append(args, "--depth", strconv.Itoa(o.depth))
 	}
-	return output.Command(append(args, o.opts.carry()...)...)
+	return output.Command(append(args, o.opts.carry(o.opts.budget)...)...)
 }
 
 // render writes the first k entries of the page with their footer. refs is how

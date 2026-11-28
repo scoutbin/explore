@@ -151,15 +151,35 @@ func withinBudget(t *testing.T, stdout string, budget int) {
 	}
 }
 
-// nextArgs splits a printed command into the arguments after explore. The
-// fixtures have no paths that need quoting.
+// nextArgs splits a printed command into the arguments after explore, undoing
+// the POSIX single quoting of its words.
 func nextArgs(t *testing.T, cmd string) []string {
 	t.Helper()
-	fields := strings.Fields(cmd)
-	if len(fields) < 2 || fields[0] != "explore" {
+	var words []string
+	var cur strings.Builder
+	inWord, quoted := false, false
+	for _, r := range cmd {
+		switch {
+		case r == '\'':
+			quoted, inWord = !quoted, true
+		case r == ' ' && !quoted:
+			if inWord {
+				words = append(words, cur.String())
+				cur.Reset()
+				inWord = false
+			}
+		default:
+			cur.WriteRune(r)
+			inWord = true
+		}
+	}
+	if inWord {
+		words = append(words, cur.String())
+	}
+	if len(words) < 2 || words[0] != "explore" || quoted {
 		t.Fatalf("not an explore command: %q", cmd)
 	}
-	return fields[1:]
+	return words[1:]
 }
 
 // textNext returns the command of the omitted footer of a text output, or "".

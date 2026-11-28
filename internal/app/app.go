@@ -38,6 +38,14 @@ func Commands(env spine.Env, deps Deps) []*cli.Command {
 	a := &app{env: env, deps: deps}
 	return []*cli.Command{
 		{
+			Name:    "show",
+			Summary: "Show the lines a selector names, folded to fit the budget",
+			Flags: append(commonFlags(defaultShowBudget),
+				cli.Flag{Name: "context", Kind: cli.KindString, Default: "3", Help: "Lines around a path:line or path:/regex/ selector"}),
+			Args: []cli.Arg{{Name: "selector", Required: true, Variadic: true, Help: "path, path:line, path:start-end, path:start+count, path:/regex/, path#Symbol or Symbol"}},
+			Run:  func(c *cli.Context) error { return a.finish(c, a.show(c)) },
+		},
+		{
 			Name:    "outline",
 			Summary: "List the symbols of a file or directory",
 			Flags: append(commonFlags(defaultOutlineBudget),
@@ -62,16 +70,18 @@ func commonFlags(budget int) []cli.Flag {
 type failure struct {
 	code string
 	msg  string
+	// missing marks "no such path", which a selector may recover from.
+	missing bool
 }
 
 func (f *failure) Error() string { return f.msg }
 
 func usage(format string, args ...any) error {
-	return &failure{output.CodeUsage, fmt.Sprintf(format, args...)}
+	return &failure{code: output.CodeUsage, msg: fmt.Sprintf(format, args...)}
 }
 
 func noPath(arg string) error {
-	return &failure{output.CodePath, fmt.Sprintf("no such path: %q", arg)}
+	return &failure{code: output.CodePath, msg: fmt.Sprintf("no such path: %q", arg), missing: true}
 }
 
 // finish turns a command's error into its exit code. A failure goes to stderr
@@ -84,9 +94,9 @@ func (a *app) finish(c *cli.Context, err error) error {
 		return err
 	case errors.As(err, &f):
 	case errors.Is(err, root.ErrNeedRoot):
-		f = &failure{output.CodeRoot, err.Error()}
+		f = &failure{code: output.CodeRoot, msg: err.Error()}
 	default:
-		f = &failure{output.CodeInternal, err.Error()}
+		f = &failure{code: output.CodeInternal, msg: err.Error()}
 	}
 	fmt.Fprintf(a.env.Stderr, "error: %s\n", text.Escape(f.msg))
 	if c.Bool("json") {
@@ -116,7 +126,7 @@ func (a *app) openRoot(arg string) (root.Root, error) {
 		r, err = root.Open(filepath.Join(wd, arg))
 	}
 	if err != nil && !errors.Is(err, root.ErrNeedRoot) {
-		return root.Root{}, &failure{output.CodeRoot, err.Error()}
+		return root.Root{}, &failure{code: output.CodeRoot, msg: err.Error()}
 	}
 	return r, err
 }

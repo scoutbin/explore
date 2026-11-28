@@ -52,12 +52,12 @@ func (o options) flags(extra map[string]any) map[string]any {
 	return m
 }
 
-// carry lists the flags a printed command repeats: the ones that differ from
-// their defaults, the root, and the output format.
-func (o options) carry() []string {
+// carry lists the flags a printed command repeats: the budget when it differs
+// from the default, the root, and the output format.
+func (o options) carry(budget int) []string {
 	var args []string
-	if o.budget != o.defaultBudget {
-		args = append(args, "--budget", strconv.Itoa(o.budget))
+	if budget != o.defaultBudget {
+		args = append(args, "--budget", strconv.Itoa(budget))
 	}
 	if o.root != "" {
 		args = append(args, "--root", o.root)

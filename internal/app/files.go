@@ -89,7 +89,7 @@ func orNoPath(arg string, err error) error {
 func (s *session) pathError(arg string, err error) error {
 	switch {
 	case errors.Is(err, root.ErrOutside):
-		return &failure{output.CodePath, fmt.Sprintf("path is outside the root: %q", arg)}
+		return &failure{code: output.CodePath, msg: fmt.Sprintf("path is outside the root: %q", arg)}
 	case errors.Is(err, fs.ErrNotExist):
 		return noPath(arg)
 	}
