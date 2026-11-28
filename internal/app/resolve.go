@@ -24,6 +24,7 @@ const maxAlso = 5
 type source struct {
 	path  string
 	tier  string
+	lang  string
 	lines text.Lines
 	syms  []symbols.Symbol
 }
@@ -122,6 +123,7 @@ func (r *resolver) open(p string) (*source, string, error) {
 			r.eng = engine.New(r.ctx, r.s.compiled)
 		}
 		if f, _, err := r.s.extract(r.ctx, r.eng, l, data); err == nil {
+			src.lang = l.ID
 			src.syms, src.tier = f.Symbols, output.TierParsed
 			if f.Partial {
 				src.tier = output.TierPartial

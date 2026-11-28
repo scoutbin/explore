@@ -77,6 +77,18 @@ func (a *app) commands() []*cli.Command {
 			Run: func(c *cli.Context) error { return a.finish(c, a.refs(c)) },
 		},
 		{
+			Name:    "similar",
+			Summary: "Find functions with the same code structure, whatever their names",
+			Flags: slices.Concat(commonFlags(defaultSimilarBudget), scopeFlags(), pagingFlags(defaultSimilarLimit), []cli.Flag{
+				{Name: "lang", Kind: cli.KindString, Help: "Language of a code snippet query"},
+			}),
+			Args: []cli.Arg{
+				{Name: "query", Required: true, Help: "A code snippet with --lang, or path#Symbol"},
+				{Name: "path", Variadic: true, Help: "Files or directories to search, relative to the root"},
+			},
+			Run: func(c *cli.Context) error { return a.finish(c, a.similar(c)) },
+		},
+		{
 			Name:    "show",
 			Summary: "Show the lines a selector names, folded to fit the budget",
 			Flags: append(commonFlags(defaultShowBudget),

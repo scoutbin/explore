@@ -10,6 +10,7 @@
     { "$ref": "#/$defs/outlineDocument" },
     { "$ref": "#/$defs/showDocument" },
     { "$ref": "#/$defs/refsDocument" },
+    { "$ref": "#/$defs/similarDocument" },
     { "$ref": "#/$defs/pluginDocument" },
     { "$ref": "#/$defs/cacheDocument" }
   ],
@@ -146,6 +147,29 @@
         "match": { "enum": ["reference", "token"] },
         "enclosing": { "$ref": "#/$defs/symbol" },
         "preview": { "type": "string" }
+      }
+    },
+    "similarResult": {
+      "type": "object",
+      "required": [
+        "ref",
+        "path",
+        "line",
+        "end",
+        "tier",
+        "match",
+        "score",
+        "symbol"
+      ],
+      "properties": {
+        "ref": { "type": "string" },
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "end": { "type": "integer", "minimum": 1 },
+        "tier": { "enum": ["parsed", "partial"] },
+        "match": { "enum": ["identical", "similar"] },
+        "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "symbol": { "$ref": "#/$defs/symbol" }
       }
     },
     "outlineSymbol": {
@@ -476,6 +500,29 @@
         "results": {
           "type": "array",
           "items": { "$ref": "#/$defs/refsResult" }
+        },
+        "omitted": { "$ref": "#/$defs/omitted" },
+        "coverage": { "$ref": "#/$defs/coverage" },
+        "budget": { "$ref": "#/$defs/budget" }
+      }
+    },
+    "similarDocument": {
+      "type": "object",
+      "required": [
+        "schema",
+        "command",
+        "input",
+        "results",
+        "coverage",
+        "budget"
+      ],
+      "properties": {
+        "schema": { "const": "explore/1" },
+        "command": { "const": "similar" },
+        "input": { "$ref": "#/$defs/input" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/similarResult" }
         },
         "omitted": { "$ref": "#/$defs/omitted" },
         "coverage": { "$ref": "#/$defs/coverage" },

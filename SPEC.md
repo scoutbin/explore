@@ -89,32 +89,34 @@ Each command does one job and answers one question.
 
 `xp` is a short alias for `explore`, installed by spine's installers next to the main command. It behaves identically. Output never depends on the name used to call it: commands that explore prints, such as continuation footers and fold markers, always start with `explore`, so output stays byte-identical and the printed commands work wherever explore is installed.
 
-| Command                           | Question it answers                  | Default budget | Output                                                                                                                              |
-| --------------------------------- | ------------------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `explore map [path...]`           | "What is this codebase?"             | 1,500          | Languages, manifests, entry points, build files, test layout, a tree and top files                                                  |
-| `explore find <query> [path...]`  | "Where is X?"                        | 1,000          | Ranked refs with a one-line preview, from symbols, paths and content in every tier                                                  |
-| `explore outline <path>`          | "What is in this file or directory?" | 1,500          | Symbols with kind and line range. No bodies                                                                                         |
-| `explore show <selector>...`      | "Show me X."                         | 2,000          | The excerpt for each selector, folded to fit the budget (section 5)                                                                 |
-| `explore refs <symbol> [path...]` | "What uses X?"                       | 1,000          | Ranked usage sites of a name, grouped by file, with the enclosing symbol of each site                                               |
-| `explore plugin <sub>`            | "Add or check a language."           | -              | Plugin management (section 7)                                                                                                       |
-| `explore cache <sub>`             | "How big is the cache? Clear it."    | -              | `info` prints the cache path, size and entry counts and whether the permission check passes. `clear` deletes the cache (section 10) |
+| Command                             | Question it answers                  | Default budget | Output                                                                                                                              |
+| ----------------------------------- | ------------------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `explore map [path...]`             | "What is this codebase?"             | 1,500          | Languages, manifests, entry points, build files, test layout, a tree and top files                                                  |
+| `explore find <query> [path...]`    | "Where is X?"                        | 1,000          | Ranked refs with a one-line preview, from symbols, paths and content in every tier                                                  |
+| `explore outline <path>`            | "What is in this file or directory?" | 1,500          | Symbols with kind and line range. No bodies                                                                                         |
+| `explore show <selector>...`        | "Show me X."                         | 2,000          | The excerpt for each selector, folded to fit the budget (section 5)                                                                 |
+| `explore refs <symbol> [path...]`   | "What uses X?"                       | 1,000          | Ranked usage sites of a name, grouped by file, with the enclosing symbol of each site                                               |
+| `explore similar <query> [path...]` | "What else is built like X?"         | 1,000          | Functions of the same code structure as a snippet or a symbol, whatever their names, with a similarity percentage                   |
+| `explore plugin <sub>`              | "Add or check a language."           | -              | Plugin management (section 7)                                                                                                       |
+| `explore cache <sub>`               | "How big is the cache? Clear it."    | -              | `info` prints the cache path, size and entry counts and whether the permission check passes. `clear` deletes the cache (section 10) |
 
 ### Flags
 
-| Flag                            | Commands                     | Default                  | Purpose                                              |
-| ------------------------------- | ---------------------------- | ------------------------ | ---------------------------------------------------- |
-| `--budget <tokens>`             | all except `plugin`, `cache` | per command, table above | Output cap                                           |
-| `--root <dir>`                  | all except `plugin`, `cache` | detected (section 3)     | Root directory                                       |
-| `--lang <name>`                 | `map`, `find`, `refs`        | all                      | Only files of this language (section 6). Repeatable  |
-| `--include`, `--exclude <glob>` | `map`, `find`, `refs`        | none                     | Filter the file set. Repeatable                      |
-| `--limit <n>`                   | `find`, `refs`               | 20 (`refs`: 50)          | Most results to return                               |
-| `--offset <n>`                  | `find`, `refs`, `outline`    | 0                        | Skip the first n results or outline entries          |
-| `--files`                       | `find`                       | off                      | Search file paths only. No file is read              |
-| `--text`                        | `find`                       | off                      | Content-only search                                  |
-| `--regex`                       | `find`                       | off                      | Query is an RE2 regular expression. Implies `--text` |
-| `--context <n>`                 | `find --text`, `show`        | 1 (`find`), 3 (`show`)   | Lines around a hit or a `path:line` selector         |
-| `--depth <n>`                   | `map`, `outline`             | 2 (`map`), 1 (`outline`) | Directory levels shown                               |
-| `--no-cache`                    | all except `plugin`, `cache` | off                      | Neither read nor write the cache for this call       |
+| Flag                            | Commands                             | Default                  | Purpose                                              |
+| ------------------------------- | ------------------------------------ | ------------------------ | ---------------------------------------------------- |
+| `--budget <tokens>`             | all except `plugin`, `cache`         | per command, table above | Output cap                                           |
+| `--root <dir>`                  | all except `plugin`, `cache`         | detected (section 3)     | Root directory                                       |
+| `--lang <name>`                 | `map`, `find`, `refs`                | all                      | Only files of this language (section 6). Repeatable  |
+| `--lang <name>`                 | `similar`                            | none                     | The language of a snippet query. One value           |
+| `--include`, `--exclude <glob>` | `map`, `find`, `refs`, `similar`     | none                     | Filter the file set. Repeatable                      |
+| `--limit <n>`                   | `find`, `refs`, `similar`            | 20 (`refs`: 50)          | Most results to return                               |
+| `--offset <n>`                  | `find`, `refs`, `similar`, `outline` | 0                        | Skip the first n results or outline entries          |
+| `--files`                       | `find`                               | off                      | Search file paths only. No file is read              |
+| `--text`                        | `find`                               | off                      | Content-only search                                  |
+| `--regex`                       | `find`                               | off                      | Query is an RE2 regular expression. Implies `--text` |
+| `--context <n>`                 | `find --text`, `show`                | 1 (`find`), 3 (`show`)   | Lines around a hit or a `path:line` selector         |
+| `--depth <n>`                   | `map`, `outline`                     | 2 (`map`), 1 (`outline`) | Directory levels shown                               |
+| `--no-cache`                    | all except `plugin`, `cache`         | off                      | Neither read nor write the cache for this call       |
 
 `--include` and `--exclude` patterns use `.gitignore` syntax and match paths relative to the root. When `--include` is given, a file must match at least one include pattern, and it must match no exclude pattern.
 
@@ -125,6 +127,8 @@ spine adds `--json`, `--no-color` and `-h`.
 `find` takes a plain query. Its terms match identifier tokens, case-insensitively: names, paths and content are split at case changes, digits and separators, so `user session` matches `UserSession`, `user_session` and `user-session`. Terms are also stemmed (section 8). A term of three or more letters also matches any token that starts with it, so `spin` finds `spine`; this is a weaker match than the whole token (section 8). A query can narrow results with `kind:`, `lang:` and `path:` filters (`path:` takes a `.gitignore`-style pattern), exclude a term with `-term` and require terms as adjacent tokens in order with quotes. An excluded term matches whole tokens only. In a quoted phrase only the last word may match as the start of a token.
 
 `refs` takes one name, or `Type.member`. It has no query syntax; filters come from flags. Without type information, `Type.member` uses a textual rule: it keeps the sites of `member` in files where the token `Type` also appears. It only removes sites, never adds them.
+
+`similar` takes one query and finds the functions whose code has the same structure, with no regard for names, comments or literal values. The query is either `path#Symbol`, a function or method in the root, or a snippet of code, which needs `--lang` to say how to parse it. A snippet is a whole function or the statements of a function body; the statements are wrapped in a minimal function of the language when they do not parse alone. A snippet that does not parse as the language, a snippet without `--lang`, `--lang` together with `path#Symbol`, a symbol that is not found and a query with too few tokens to hold a 3-token gram are usage errors. Only files of the language of the query are searched, and the symbol a `path#Symbol` names is not its own match. A call that finds no function exits 1.
 
 `find --text` searches content only, in every tier, and skips symbol and path matching. It is for strings that are not names: an error message, a config key, a URL. The whole query is one literal substring matched within a line. It is case-insensitive unless the query contains an upper-case letter. Hits are grouped by file and hits within `--context` lines of each other merge into one excerpt. `--regex` makes the query an RE2 expression, matched against each line with RE2's own case rules, and implies `--text`. Without `--text`, `find` still returns content hits, ranked below symbol and path matches.
 
@@ -184,9 +188,9 @@ This matches `grep`, so scripts and agents can branch on "found" without parsing
 
 - Text output is the default and is written for a model to read: compact, refs first, no decoration, no color when stdout is not a terminal.
 - `--json` is the stable contract for programs (section 5).
-- `map`, `find` and `refs` end with a coverage line: files scanned, files skipped and why, and whether explicit-only paths exist that were not searched. An agent can then trust "nothing found", or knows where to look next. Hidden files are not counted.
+- `map`, `find`, `refs` and `similar` end with a coverage line: files scanned, files skipped and why, and whether explicit-only paths exist that were not searched. An agent can then trust "nothing found", or knows where to look next. Hidden files are not counted.
 - When output is cut, a footer line gives the exact command that continues (`next` in JSON):
-  - `find`, `refs` and `outline`: the same command with `--offset` set to the first result left out.
+  - `find`, `refs`, `similar` and `outline`: the same command with `--offset` set to the first result left out.
   - `show`: the same command with only the selectors left out. Folded ranges inside an excerpt have their own command on the fold line.
   - `map`: the same command with the `--budget` the full map needs.
 - When nothing is found, stderr suggests up to three close names from the file set, so the agent's next call can be a direct hit.
@@ -267,6 +271,14 @@ scripts/seed.sh:14 [text] [token] NewSession
 -- scanned 4,812 files
 ```
 
+`similar`:
+
+```text
+internal/auth/token.go:31-38 function parseToken(raw string) (Token, error)  100% identical
+internal/api/session.go:12-20 method Store.load(id string) (*Session, error)  86%
+-- scanned 4,812 files
+```
+
 `map` prints these sections in this order and leaves out empty ones: a summary line (root, file count per language and tier), `manifests`, `entry points`, `build` (Dockerfiles, Makefiles, CI workflows), `tests` (layout patterns with file counts), `tree` (directories to `--depth`, each with its file count and top three symbols) and `top files` (by rank, with their top symbols). To fit the budget, `map` trims from the end: `top files` loses entries from the bottom, then `tree` loses its deepest level until one level is left, then whole sections are dropped from the end of the list. The summary line is never dropped. Each trimmed section ends with a line that says how much it left out.
 
 ### Folding in `show`
@@ -285,7 +297,7 @@ The head of a symbol is its signature lines: from its first line to the line whe
 | Field      | Type   | Content                                                                                                                                                                                                  |
 | ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `schema`   | string | `explore/1`                                                                                                                                                                                              |
-| `command`  | string | `map`, `find`, `outline`, `show`, `refs`, `plugin` or `cache`                                                                                                                                            |
+| `command`  | string | `map`, `find`, `outline`, `show`, `refs`, `similar`, `plugin` or `cache`                                                                                                                                 |
 | `input`    | object | `query` or `selectors`, `scope` (paths) and `flags` (every flag with its effective value, defaults included)                                                                                             |
 | `results`  | array  | Command-specific results, below                                                                                                                                                                          |
 | `omitted`  | object | `count`, `refs` of what was cut and `next`, the command that continues. Absent if nothing was cut                                                                                                        |
@@ -299,6 +311,7 @@ Result fields:
 - `find`: location, `match` (`symbol`, `path`, `content`, `fuzzy`), `symbol` when present, `preview`.
 - `find --files`: one result per file with `ref` (the path), `path`, `tier` (`parsed` for a file with a built-in language, else `text`), `lang` when the file has a built-in language, and `size` in bytes. There is no `line`, `end`, `match` or `preview`.
 - `refs`: location, `match` (`reference`, `token`), `enclosing` (a symbol), `preview`.
+- `similar`: location, `match` (`identical`, `similar`), `score` (the similarity in whole percent), `symbol`.
 - `outline`: one result per file with `path`, `tier` and `symbols`, a tree where each symbol has its location and `children`. Subdirectories appear as `{ "path", "files" }`.
 - `show`: location, `symbol` when present, `lines` (`{ "n", "text" }`) and `folded` (`{ "line", "end", "next" }`).
 - `map`: one result with:
@@ -530,6 +543,21 @@ Files are ranked by path alone, with the same terms, stems and prefix rule as `f
 
 `refs` uses reference captures where the language's query has them, so matches in comments and strings are excluded. Elsewhere it falls back to identifier tokens and marks those results `token`. It ranks by file: files with more usages first, then non-test before test, then path. Sites within a file are in line order.
 
+### `similar`
+
+`similar` compares the shape of function bodies. A body is reduced to the sequence of its syntax nodes, in tree order, without the node of the body and the delimiters that open and close it. Named nodes and anonymous tokens (operators, keywords, punctuation) stay as they are, comments are dropped, a literal is its kind and an identifier is a placeholder numbered by where its text first occurs in the body. So `a + b` and `x + y` have one shape, `a - b` and `a + a` each have another.
+
+The fingerprint of a body is the hash of the whole sequence and the set of hashes of its runs of 3 tokens, the grams, at most 64 of them: a longer body keeps the 64 smallest hashes, a uniform sample. Three tokens is the longest run at which the smallest useful body, such as `a + b`, still has more than one gram, and short enough that one changed token breaks only the grams that hold it. The fingerprints are computed when a file is parsed and live in the cache with its symbols.
+
+The score of a function is the share of the grams of the query that it holds, in whole percent, and a function under 70 is not a result. A function that was cut at 64 grams can speak only for the grams of the query at or below its largest kept hash, and is not a result when that is fewer than half of the grams of the query. Results rank as follows:
+
+1. A function with the same whole sequence as the query before one that only holds its grams.
+2. Higher score.
+3. Smaller body, which is closer to the query when both hold all of it.
+4. Non-test before test.
+5. Path in byte order.
+6. Line.
+
 ### `map`
 
 - **Top files:** PageRank over the import graph, with damping 0.85 and a fixed iteration count so the result is deterministic. Imports come from `@import` captures and are resolved to files by language rules: relative paths, and module paths from the manifest (`go.mod`, `package.json`, `Cargo.toml`, `pyproject.toml`). Unresolved imports are ignored.
@@ -588,7 +616,7 @@ Performance comes second, after security.
 - **Workers.** Parsing runs on one worker per CPU. Each language keeps a pool of grammar instances, capped at the CPU count, that share one compiled module.
 - **Cache.** explore caches two things in the user cache directory (`$XDG_CACHE_HOME/explore`, `~/Library/Caches/explore` on macOS, `%LOCALAPPDATA%\explore\cache` on Windows), never inside the root:
   - Compiled modules, keyed by module SHA-256, wazero version and explore version, so a call does not recompile a grammar on every run.
-  - Per-file parse results (symbols, references, imports), keyed by content SHA-256 and grammar version. A per-root manifest of path, size, modification time and, where the OS provides them, inode and change time avoids rehashing unchanged files. A file modified within 2 seconds before the manifest was written is always rehashed, so an edit in the same clock tick is not missed.
+  - Per-file parse results (symbols with the fingerprints of function bodies, references, imports), keyed by content SHA-256 and grammar version. A per-root manifest of path, size, modification time and, where the OS provides them, inode and change time avoids rehashing unchanged files. A file modified within 2 seconds before the manifest was written is always rehashed, so an edit in the same clock tick is not missed.
 - The cache is a speed-up only. Deleting it never changes output. `--no-cache` neither reads nor writes it, so a call can be checked against a cache bug without changing the cache. `explore cache clear` deletes it, and deleting the directory by hand is equally safe. There is no per-root clear or rebuild: entries are keyed by content and versions, and the manifest rules above catch edits, so a stale entry is not served. The cache is capped at 512 MiB. At the end of a call that finds it over the cap, explore removes the least recently used entries, so entries from old repositories and old versions age out.
 - **Concurrent calls.** Any number of explore calls may share the cache. An entry is written to a temporary file in the cache directory and renamed into place, so a reader sees a whole entry or none. A missing, partial or unreadable entry is a miss, never an error. Pruning removes only entries not used since the pruning call started, and a `cache clear` while other calls run makes them miss, not fail.
 - **Targets**, on a 10,000-file repository on a 2024 laptop with a warm file system cache, confirmed by the benchmark (section 13):
@@ -642,8 +670,9 @@ Files and paths:
 - Root detection finds the root from a subdirectory, from a worktree (a `.git` file) and from inside a submodule. Without a git root in the home directory, explore exits 2 and asks for `--root`.
 - Inside a superproject, a submodule is explicit-only.
 - Ignored and dependency paths never appear in results unless the scope names them or a path inside them. A glob in `--include` does not bring them in. A path matched only by `.gitignore` or `.ignore` is searchable when the scope names it.
-- `map`, `find` and `refs` print a coverage line that matches the files actually scanned and skipped.
+- `map`, `find`, `refs` and `similar` print a coverage line that matches the files actually scanned and skipped.
 - A CRLF file has the same line numbers as its LF version. A UTF-16 file is counted as skipped for `encoding`.
+- `similar` finds a function of the same structure under other names, ranks the one with an identical body first, ranks a function with another operator or another pattern of repeated operands below it, never returns a function of another language or the symbol the query names, and gives the same results from a cold and a warm cache. A snippet that does not parse, a snippet without `--lang` and a query too small to compare exit 2.
 - `find --files` lists a file whose path matches the query and no file that matches only in its content, ranks as section 8 says, reads no file beyond the walk's, and exits 2 for `kind:` and for `--text`, `--regex` or `--context`.
 - `find` and `find --text` return content hits from text-tier files (for example YAML and Markdown in a fixture), marked `text`.
 - A selector or symlink that resolves outside the root is rejected or not followed.

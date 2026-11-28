@@ -87,6 +87,13 @@ func (s *Schema) check(schema map[string]any, v any, at string) error {
 					err = fmt.Errorf("must be at least %v", arg)
 				}
 			}
+		case "maximum":
+			if n, ok := v.(json.Number); ok {
+				f, _ := n.Float64()
+				if max, _ := arg.(json.Number).Float64(); f > max {
+					err = fmt.Errorf("must be at most %v", arg)
+				}
+			}
 		case "pattern":
 			if str, ok := v.(string); ok && !regexp.MustCompile(arg.(string)).MatchString(str) {
 				err = fmt.Errorf("must match %s", arg)

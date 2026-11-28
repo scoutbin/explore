@@ -34,7 +34,7 @@ func (a *app) routeCommand(cmds []*cli.Command, dashed bool) *cli.Command {
 	var routable []*cli.Command
 	var flags []cli.Flag
 	for _, cmd := range cmds {
-		if cmd.Name == "show" || cmd.Name == "cache" {
+		if cmd.Name == "show" || cmd.Name == "cache" || cmd.Name == "similar" {
 			continue
 		}
 		routable = append(routable, cmd)

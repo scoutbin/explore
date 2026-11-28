@@ -18,7 +18,9 @@ const (
 	defaultShowBudget    = 2000
 	defaultFindBudget    = 1000
 	defaultRefsBudget    = 1000
+	defaultSimilarBudget = 1000
 	defaultFindLimit     = 20
+	defaultSimilarLimit  = 20
 	defaultRefsLimit     = 50
 	defaultFindContext   = 1
 )
@@ -97,8 +99,14 @@ type filters struct {
 }
 
 func filterFlags() []cli.Flag {
-	return []cli.Flag{
+	return append([]cli.Flag{
 		{Name: "lang", Kind: cli.KindStrings, Help: "Only files of this language or text. Repeatable"},
+	}, scopeFlags()...)
+}
+
+// scopeFlags are the filters that leave the language alone.
+func scopeFlags() []cli.Flag {
+	return []cli.Flag{
 		{Name: "include", Kind: cli.KindStrings, Help: "Only files that match this .gitignore-style pattern. Repeatable"},
 		{Name: "exclude", Kind: cli.KindStrings, Help: "Leave out files that match this .gitignore-style pattern. Repeatable"},
 	}
