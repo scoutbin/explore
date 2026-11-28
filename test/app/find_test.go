@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/scoutbin/explore/internal/output"
 )
 
 // findFiles are the files find tests add to the fixture: a test file, text
@@ -299,7 +301,7 @@ func TestFindPagingAndContinuation(t *testing.T) {
 		{
 			"everything is carried",
 			[]string{"find", "--regex", "e", "--lang", "go", "--include", "*.go", "--exclude", "sub", "--context", "2", "--limit", "1", "--budget", "500", "--root", dir, "--no-cache", "--json"},
-			"explore find e --lang go --include '*.go' --exclude sub --regex --context 2 --limit 1 --offset 1 --budget 500 --root " + dir + " --no-cache --json",
+			"explore find e --lang go --include '*.go' --exclude sub --regex --context 2 --limit 1 --offset 1 --budget 500 --root " + output.Quote(dir) + " --no-cache --json",
 			0,
 		},
 		{"beyond the results", []string{"find", "store", "--offset", "50"}, "", 1},
