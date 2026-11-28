@@ -32,3 +32,6 @@ go.work.sum
 # .idea/
 # .vscode/
 /bin/
+
+# Grammar build output (see scripts/grammars/build.sh)
+/.build/

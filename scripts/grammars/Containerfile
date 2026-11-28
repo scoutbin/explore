@@ -1,0 +1,48 @@
+# Toolchain for building and checking the grammar modules (see build.sh).
+# Everything that shapes the wasm output is pinned by version plus checksum or commit.
+# The apt packages (git, gcc, wabt) only fetch sources, run the native oracle and
+# inspect modules. They do not touch the produced wasm.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+ARG TARGETARCH
+ARG TREE_SITTER_VERSION=v0.27.2
+ARG TREE_SITTER_COMMIT=3fb7be49145acfb07e33b61ed5689e2b6771b2e9
+ARG WASI_SDK_VERSION=34.0
+ARG BINARYEN_VERSION=132
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git gcc libc6-dev wabt \
+ && rm -rf /var/lib/apt/lists/*
+
+# wasi-sdk and binaryen are the versions the pinned tree-sitter CLI itself downloads
+# (crates/loader/wasi-sdk-version, crates/loader/binaryen-version).
+RUN set -eux; \
+    case "$TARGETARCH" in \
+      amd64) \
+        cli=linux-x64; cli_sha=7ed56d152c52437397b9fcaa43cf341f49933cecc1ca291843f0d347c6e2cb3a; \
+        sdk=x86_64-linux; sdk_sha=b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4; \
+        bin=x86_64-linux; bin_sha=195ddc94f9bc89f45abdabb0b9eea86023d727ba90eac8b35b80f2544fc30572 ;; \
+      arm64) \
+        cli=linux-arm64; cli_sha=34fcc5c4fa7bdd2058a2a45a03b6eb9a49b03a93b6d52ec750f99b1516d98d33; \
+        sdk=arm64-linux; sdk_sha=f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971; \
+        bin=aarch64-linux; bin_sha=c58562417836c5d0493d89bdefc434933bdc097db641b483df86bcfa557a107f ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    fetch() { curl -fsSL --retry 3 -o "$1" "$2"; echo "$3  $1" | sha256sum -c -; }; \
+    cd /tmp; \
+    fetch cli.gz "https://github.com/tree-sitter/tree-sitter/releases/download/${TREE_SITTER_VERSION}/tree-sitter-${cli}.gz" "$cli_sha"; \
+    gunzip -c cli.gz > /usr/local/bin/tree-sitter; chmod 0755 /usr/local/bin/tree-sitter; \
+    fetch sdk.tar.gz "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION%%.*}/wasi-sdk-${WASI_SDK_VERSION}-${sdk}.tar.gz" "$sdk_sha"; \
+    mkdir /opt/wasi-sdk; tar -xzf sdk.tar.gz --strip-components=1 -C /opt/wasi-sdk; \
+    fetch bin.tar.gz "https://github.com/WebAssembly/binaryen/releases/download/version_${BINARYEN_VERSION}/binaryen-version_${BINARYEN_VERSION}-${bin}.tar.gz" "$bin_sha"; \
+    mkdir /opt/binaryen; tar -xzf bin.tar.gz --strip-components=1 -C /opt/binaryen; \
+    rm -f /tmp/cli.gz /tmp/sdk.tar.gz /tmp/bin.tar.gz; \
+    git clone --quiet --depth 1 --branch "$TREE_SITTER_VERSION" https://github.com/tree-sitter/tree-sitter /opt/tree-sitter; \
+    test "$(git -C /opt/tree-sitter rev-parse HEAD)" = "$TREE_SITTER_COMMIT"
+
+ENV TREE_SITTER_WASI_SDK_PATH=/opt/wasi-sdk \
+    TREE_SITTER_BINARYEN_PATH=/opt/binaryen \
+    TREE_SITTER_SRC=/opt/tree-sitter \
+    HOME=/tmp
+
+ENTRYPOINT ["/bin/bash", "/src/container.sh"]

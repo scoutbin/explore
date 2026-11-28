@@ -1,0 +1,14 @@
+# Pinned inputs and the SHA-256 of every built file committed under internal/lang/. Rewritten by build.sh --update.
+# tool <name> <version>
+# core <sha256 of core.wasm.gz>
+# tags-base <lang> <repo> <commit> <tag>: grammar whose queries/tags.scm is prepended to <lang>'s tags.scm
+# <lang> <repo> <commit> <tag> <sha256 of parser.wasm.gz>
+tool tree-sitter v0.27.2
+tool wasi-sdk 34.0
+tool binaryen version_132
+core 2388346720c7e849208becc79f6faa0096b3a62fe3a5cb63807d1808922862db
+go https://github.com/tree-sitter/tree-sitter-go 1547678a9da59885853f5f5cc8a99cc203fa2e2c v0.25.0 99bf2dd2428600b8c00557639d4f97258b73417ed54523ec2153accfd9667537
+python https://github.com/tree-sitter/tree-sitter-python 293fdc02038ee2bf0e2e206711b69c90ac0d413f v0.25.0 2e34c813399ee6500f3c03c787936d7557f58c7f472b938a8cf8fdc30325fc70
+bash https://github.com/tree-sitter/tree-sitter-bash a06c2e4415e9bc0346c6b86d401879ffb44058f7 v0.25.1 5853ea5b859456e56084214138b886a22bc7bef94240803281e1f14776c4a9a7
+typescript https://github.com/tree-sitter/tree-sitter-typescript f975a621f4e7f532fe322e13c4f79495e0a7b2e7 v0.23.2 8890f4f43163222e1dd7586fc8df29902948809169009c559d5d30bf99dbbf05
+tags-base typescript https://github.com/tree-sitter/tree-sitter-javascript 44c892e0be055ac465d5eeddae6d3e194424e7de v0.25.0
