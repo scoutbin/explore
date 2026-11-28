@@ -138,11 +138,22 @@ func generatedModule(b *testing.B) string {
 		for j := range 6 {
 			fmt.Fprintf(&src, "func (t *T%[1]d) Method%[2]d(n int) int { return n }\n\n", n, j)
 		}
-		fmt.Fprintf(&src, "func Unique%d() {}\n", i)
+		fmt.Fprintf(&src, "func %s() {}\n", uniqueName(i))
 		write(fmt.Sprintf("area%d/p%d/f%d.go", pkg/10, pkg, n), src.String())
 	}
 	age(b, dir)
 	return dir
+}
+
+// uniqueName is a lowercase, letters-only identifier that is one query token
+// and belongs to file i alone.
+func uniqueName(i int) string {
+	name := []byte("uq")
+	for range 4 {
+		name = append(name, byte('a'+i%26))
+		i /= 26
+	}
+	return string(name)
 }
 
 func BenchmarkMap(b *testing.B) {
@@ -157,10 +168,10 @@ func BenchmarkSearch(b *testing.B) {
 		name string
 		args []string
 	}{
-		{"find", []string{"find", "Unique1234"}},
+		{"find", []string{"find", uniqueName(1234)}},
 		{"find-common", []string{"find", "Method3"}},
 		{"find-text", []string{"find", "--text", "return n"}},
-		{"refs", []string{"refs", "Unique1234"}},
+		{"refs", []string{"refs", uniqueName(1234)}},
 	} {
 		b.Run(tc.name, func(b *testing.B) { benchColdWarm(b, dir, tc.args...) })
 	}
