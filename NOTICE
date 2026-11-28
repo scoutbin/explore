@@ -5,11 +5,14 @@ explore embeds the tree-sitter core and the grammars listed below as
 WebAssembly modules. scripts/grammars/grammars.lock records the exact
 repository, commit and version of each one.
 
-All components below are distributed under the MIT License. Each copyright
-line is taken from the component's LICENSE file at the pinned commit.
+All components in the list below are distributed under the MIT License. Each
+copyright line is taken from the component's LICENSE file at the pinned commit.
 
 tree-sitter (core)
   Copyright (c) 2018 Max Brunsfeld
+
+musl libc (string and ctype functions of the core, as vendored by tree-sitter)
+  Copyright © 2005-2020 Rich Felker, et al.
 
 tree-sitter-go
   Copyright (c) 2014 Max Brunsfeld
@@ -54,3 +57,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+The core is built with wasi-sdk 34.0 and also links these parts of wasi-libc,
+from the wasi-libc revision that wasi-sdk 34.0 pins:
+
+dlmalloc (malloc, calloc, realloc and free)
+  Written by Doug Lea and released to the public domain, as explained at
+  http://creativecommons.org/publicdomain/zero/1.0/ (CC0 1.0 Universal).
+
+wasi-libc (module start-up code, sbrk and errno)
+  Multi-licensed under the Apache License v2.0 with LLVM Exceptions, the
+  Apache License v2.0 and the MIT License. The LLVM Exceptions waive the
+  attribution requirements of the Apache License for software embedded in
+  object form. See https://github.com/WebAssembly/wasi-libc.
