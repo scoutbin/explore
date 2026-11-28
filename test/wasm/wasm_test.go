@@ -18,19 +18,21 @@ import (
 	"github.com/scoutbin/explore/internal/lang/golang"
 	"github.com/scoutbin/explore/internal/lang/javascript"
 	"github.com/scoutbin/explore/internal/lang/python"
+	"github.com/scoutbin/explore/internal/lang/rust"
 	"github.com/scoutbin/explore/internal/lang/typescript"
 	"github.com/scoutbin/explore/internal/wasm"
 )
 
 const oracleDir = "../testdata/oracle"
 
-var langs = []string{"go", "python", "bash", "typescript", "javascript"}
+var langs = []string{"go", "python", "bash", "typescript", "javascript", "rust"}
 
 var shipped = map[string][]byte{
 	"go":         golang.Wasm,
 	"python":     python.Wasm,
 	"bash":       bash.Wasm,
 	"typescript": typescript.Wasm,
+	"rust":       rust.Wasm,
 	"javascript": javascript.Wasm,
 }
 

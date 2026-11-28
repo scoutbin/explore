@@ -14,6 +14,7 @@ import (
 	"github.com/scoutbin/explore/internal/lang/golang"
 	"github.com/scoutbin/explore/internal/lang/javascript"
 	"github.com/scoutbin/explore/internal/lang/python"
+	"github.com/scoutbin/explore/internal/lang/rust"
 	"github.com/scoutbin/explore/internal/lang/typescript"
 )
 
@@ -55,6 +56,7 @@ func TestEmbeddedModulesMatchLock(t *testing.T) {
 		{python.ID, python.Wasm},
 		{bash.ID, bash.Wasm},
 		{typescript.ID, typescript.Wasm},
+		{rust.ID, rust.Wasm},
 		{javascript.ID, javascript.Wasm},
 	}
 	locked := lockedHashes(t)
