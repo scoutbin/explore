@@ -178,12 +178,22 @@ func readLine(path string) (string, error) {
 
 // evalExisting evaluates the symlinks of p. When p does not exist, the nearest
 // existing parent is evaluated and the missing rest is appended. A dangling
-// symlink is an error, because its target cannot be checked.
+// symlink is an error, because its target cannot be checked, and so is a rest
+// below a parent that is not a directory, which some systems report as missing.
 func evalExisting(p string) (string, error) {
 	var rest []string
 	for cur := p; ; cur = filepath.Dir(cur) {
 		real, err := filepath.EvalSymlinks(cur)
 		if err == nil {
+			if len(rest) > 0 {
+				fi, err := os.Stat(real)
+				if err != nil {
+					return "", err
+				}
+				if !fi.IsDir() {
+					return "", fmt.Errorf("%s: not a directory", real)
+				}
+			}
 			return filepath.Join(append([]string{real}, rest...)...), nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
