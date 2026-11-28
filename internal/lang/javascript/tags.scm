@@ -1,99 +1,128 @@
-(
-  (comment)* @doc
-  .
+; explore's symbol query for JavaScript. A definition that two patterns match keeps the
+; one listed last, so a refinement follows the general pattern it narrows. @_export_decl
+; and @_export_name feed the export rule: they mark the declaration of an export
+; statement and the names of an export clause.
+
+(function_declaration
+  name: (identifier) @name
+  body: (statement_block) @body) @definition.function
+
+(generator_function_declaration
+  name: (identifier) @name
+  body: (statement_block) @body) @definition.function
+
+(class_declaration
+  name: (identifier) @name
+  body: (class_body) @body) @definition.class
+
+(class_body
   (method_definition
-    name: (property_identifier) @name) @definition.method
-  (#not-eq? @name "constructor")
-  (#strip! @doc "^[\\s\\*/]+|^[\\s\\*/]$")
-  (#select-adjacent! @doc @definition.method)
-)
+    name: [
+      (property_identifier)
+      (private_property_identifier)
+    ] @name
+    body: (statement_block) @body) @definition.method)
 
-(
-  (comment)* @doc
-  .
+(class_body
+  (field_definition
+    property: [
+      (property_identifier)
+      (private_property_identifier)
+    ] @name) @definition.field)
+
+(class_body
+  (field_definition
+    property: [
+      (property_identifier)
+      (private_property_identifier)
+    ] @name
+    value: [
+      (arrow_function body: (_) @body)
+      (function_expression body: (_) @body)
+    ]) @definition.method)
+
+(program
   [
-    (class
-      name: (_) @name)
-    (class_declaration
-      name: (_) @name)
-  ] @definition.class
-  (#strip! @doc "^[\\s\\*/]+|^[\\s\\*/]$")
-  (#select-adjacent! @doc @definition.class)
-)
+    (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
+    (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)
+    (export_statement
+      declaration: [
+        (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
+        (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)
+      ])
+  ])
 
-(
-  (comment)* @doc
-  .
+(program
   [
-    (function_expression
-      name: (identifier) @name)
-    (function_declaration
-      name: (identifier) @name)
-    (generator_function
-      name: (identifier) @name)
-    (generator_function_declaration
-      name: (identifier) @name)
-  ] @definition.function
-  (#strip! @doc "^[\\s\\*/]+|^[\\s\\*/]$")
-  (#select-adjacent! @doc @definition.function)
-)
+    (lexical_declaration "const" (variable_declarator name: (identifier) @name) @definition.constant)
+    (export_statement
+      declaration: (lexical_declaration "const" (variable_declarator name: (identifier) @name) @definition.constant))
+  ])
 
-(
-  (comment)* @doc
-  .
-  (lexical_declaration
-    (variable_declarator
-      name: (identifier) @name
-      value: [(arrow_function) (function_expression)]) @definition.function)
-  (#strip! @doc "^[\\s\\*/]+|^[\\s\\*/]$")
-  (#select-adjacent! @doc @definition.function)
-)
+(variable_declarator
+  name: (identifier) @name
+  value: [
+    (arrow_function body: (_) @body)
+    (function_expression body: (_) @body)
+  ]) @definition.function
 
-(
-  (comment)* @doc
-  .
-  (variable_declaration
-    (variable_declarator
-      name: (identifier) @name
-      value: [(arrow_function) (function_expression)]) @definition.function)
-  (#strip! @doc "^[\\s\\*/]+|^[\\s\\*/]$")
-  (#select-adjacent! @doc @definition.function)
-)
+(variable_declarator
+  name: (identifier)
+  value: (object
+    [
+      (method_definition
+        name: (property_identifier) @name
+        body: (statement_block) @body) @definition.method
+      (pair
+        key: (property_identifier) @name
+        value: [
+          (arrow_function body: (_) @body)
+          (function_expression body: (_) @body)
+        ]) @definition.method
+    ]))
 
-(assignment_expression
-  left: [
-    (identifier) @name
-    (member_expression
+(expression_statement
+  (assignment_expression
+    left: (member_expression
       property: (property_identifier) @name)
-  ]
-  right: [(arrow_function) (function_expression)]
-) @definition.function
+    right: [
+      (arrow_function body: (_) @body)
+      (function_expression body: (_) @body)
+    ]) @definition.function)
 
-(pair
-  key: (property_identifier) @name
-  value: [(arrow_function) (function_expression)]) @definition.function
+(export_statement
+  declaration: (_) @_export_decl)
 
-(
-  (call_expression
-    function: (identifier) @name) @reference.call
-  (#not-match? @name "^(require)$")
-)
+(export_statement
+  declaration: (lexical_declaration (variable_declarator) @_export_decl))
 
-(call_expression
-  function: (member_expression
-    property: (property_identifier) @name)
-  arguments: (_) @reference.call)
+(export_statement
+  !source
+  [
+    (export_clause (export_specifier name: (identifier) @_export_name))
+    (identifier) @_export_name
+  ])
+
+(import_statement
+  source: (string) @import)
+
+(export_statement
+  source: (string) @import)
+
+((call_expression
+  function: (identifier) @_require
+  arguments: (arguments . (string) @import .))
+  (#eq? @_require "require"))
+
+((call_expression
+  function: [
+    (identifier) @name
+    (member_expression property: (property_identifier) @name)
+  ]) @reference.call
+  (#not-eq? @name "require"))
 
 (new_expression
-  constructor: (_) @name) @reference.class
-
-(export_statement value: (assignment_expression left: (identifier) @name right: ([
- (number)
- (string)
- (identifier)
- (undefined)
- (null)
- (new_expression)
- (binary_expression)
- (call_expression)
-]))) @definition.constant
+  constructor: [
+    (identifier) @name
+    (member_expression property: (property_identifier) @name)
+  ]) @reference.class
