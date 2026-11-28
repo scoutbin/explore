@@ -13,7 +13,7 @@ import (
 )
 
 // glueVersion is the version of the explore_* entry points the loader expects.
-const glueVersion = 3
+const glueVersion = 4
 
 var (
 	// ErrBroken wraps the first failure of an instance. After a trap, timeout or
@@ -45,6 +45,9 @@ type glue struct {
 	parse, hasError, treeDelete                      api.Function
 	queryNew, queryDelete, queryRun                  api.Function
 	queryCaptureCount, queryCaptureName              api.Function
+	queryPatternCount, queryPatternStart             api.Function
+	queryPredicateSteps                              api.Function
+	queryStringCount, queryString                    api.Function
 }
 
 // Point is a row and a column counted in bytes.
@@ -52,7 +55,7 @@ type Point struct{ Row, Col uint32 }
 
 // Capture is one captured node of one query match.
 type Capture struct {
-	Match     uint32 // sequential index of the match within the run
+	Match     uint32 // index of the match within the run, shared by its captures
 	Pattern   uint32
 	Index     uint32 // capture index, see Query.CaptureName
 	StartByte uint32
@@ -70,7 +73,11 @@ const (
 // QueryErrorType is the tree-sitter query error code.
 type QueryErrorType uint32
 
-var queryErrorNames = [...]string{"none", "syntax", "node type", "field", "capture", "structure", "language"}
+// QueryErrorPredicate is reported by explore for a text predicate that is malformed or
+// has a regular expression RE2 cannot compile. The offset is the start of its pattern.
+const QueryErrorPredicate QueryErrorType = 7
+
+var queryErrorNames = [...]string{"none", "syntax", "node type", "field", "capture", "structure", "language", "predicate"}
 
 func (t QueryErrorType) String() string {
 	if int(t) < len(queryErrorNames) {
@@ -83,21 +90,29 @@ func (t QueryErrorType) String() string {
 type QueryError struct {
 	Offset uint32
 	Type   QueryErrorType
+	Detail string // set for QueryErrorPredicate
 }
 
 func (e *QueryError) Error() string {
+	if e.Detail != "" {
+		return fmt.Sprintf("query %s error at byte %d: %s", e.Type, e.Offset, e.Detail)
+	}
 	return fmt.Sprintf("query %s error at byte %d", e.Type, e.Offset)
 }
 
+// Tree is a parsed file. It keeps src, which the caller must not change, to evaluate
+// the text predicates of queries.
 type Tree struct {
 	inst *Instance
 	ptr  uint32
+	src  []byte
 }
 
 type Query struct {
-	inst  *Instance
-	ptr   uint32
-	names []string
+	inst       *Instance
+	ptr        uint32
+	names      []string
+	predicates [][]predicate // by pattern; nil when the query has no text predicates
 }
 
 // CaptureName returns the name of the capture with the given index.
@@ -135,6 +150,9 @@ func (i *Instance) bind(ctx context.Context, mod api.Module) error {
 		parse: lookup("explore_parse"), hasError: lookup("explore_tree_has_error"), treeDelete: lookup("explore_tree_delete"),
 		queryNew: lookup("explore_query_new"), queryDelete: lookup("explore_query_delete"), queryRun: lookup("explore_query_run"),
 		queryCaptureCount: lookup("explore_query_capture_count"), queryCaptureName: lookup("explore_query_capture_name"),
+		queryPatternCount: lookup("explore_query_pattern_count"), queryPatternStart: lookup("explore_query_pattern_start"),
+		queryPredicateSteps: lookup("explore_query_predicate_steps"),
+		queryStringCount:    lookup("explore_query_string_count"), queryString: lookup("explore_query_string"),
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("core lacks exports %v", missing)
@@ -284,7 +302,7 @@ func (i *Instance) Parse(ctx context.Context, src []byte) (*Tree, error) {
 	if tree == 0 {
 		return nil, i.fail(errors.New("parse failed"))
 	}
-	return &Tree{inst: i, ptr: uint32(tree)}, nil
+	return &Tree{inst: i, ptr: uint32(tree), src: src}, nil
 }
 
 func (i *Instance) HasError(ctx context.Context, t *Tree) (bool, error) {
@@ -293,7 +311,10 @@ func (i *Instance) HasError(ctx context.Context, t *Tree) (bool, error) {
 }
 
 // NewQuery compiles a tags-style query for the loaded grammar. A query the grammar
-// rejects returns a *QueryError and leaves the instance usable.
+// rejects, or one with an invalid text predicate, returns a *QueryError and leaves the
+// instance usable. Captures evaluates the text predicates #eq?, #not-eq?, #match?,
+// #not-match?, #any-of? and #not-any-of?, with an any- variant of the first four.
+// Directives, which end in !, are ignored.
 func (i *Instance) NewQuery(ctx context.Context, src string) (*Query, error) {
 	// The first 8 bytes of the allocation receive the error offset and type.
 	ptr, err := i.put(ctx, []byte(src), 8)
@@ -318,6 +339,9 @@ func (i *Instance) NewQuery(ctx context.Context, src string) (*Query, error) {
 	query := &Query{inst: i, ptr: uint32(q)}
 	if err := i.loadCaptureNames(ctx, query, ptr); err != nil {
 		return nil, err
+	}
+	if err := i.loadPredicates(ctx, query, ptr); err != nil {
+		return nil, errors.Join(err, i.free(ctx, ptr), query.Close(ctx))
 	}
 	return query, i.free(ctx, ptr)
 }
@@ -347,7 +371,7 @@ func (i *Instance) loadCaptureNames(ctx context.Context, q *Query, scratch uint3
 }
 
 // Captures runs query over tree and returns every capture of every match in
-// match order.
+// match order. Matches that fail a text predicate are left out, so match ids can skip.
 func (i *Instance) Captures(ctx context.Context, t *Tree, q *Query) ([]Capture, error) {
 	if t.inst != i || q.inst != i {
 		return nil, errors.New("tree or query belongs to another instance")
@@ -387,7 +411,7 @@ func (i *Instance) Captures(ctx context.Context, t *Tree, q *Query) ([]Capture, 
 				Start: Point{f(5), f(6)}, End: Point{f(7), f(8)},
 			}
 		}
-		return out, nil
+		return q.filter(out, t.src), nil
 	}
 }
 

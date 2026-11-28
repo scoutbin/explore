@@ -6,7 +6,7 @@
 tool tree-sitter v0.27.2
 tool wasi-sdk 34.0
 tool binaryen version_132
-core 2388346720c7e849208becc79f6faa0096b3a62fe3a5cb63807d1808922862db
+core b9029ff5fa51e362e23bfa204dc0ca383c20c576dc2c182cce34291cd5814884
 go https://github.com/tree-sitter/tree-sitter-go 1547678a9da59885853f5f5cc8a99cc203fa2e2c v0.25.0 99bf2dd2428600b8c00557639d4f97258b73417ed54523ec2153accfd9667537
 python https://github.com/tree-sitter/tree-sitter-python 293fdc02038ee2bf0e2e206711b69c90ac0d413f v0.25.0 2e34c813399ee6500f3c03c787936d7557f58c7f472b938a8cf8fdc30325fc70
 bash https://github.com/tree-sitter/tree-sitter-bash a06c2e4415e9bc0346c6b86d401879ffb44058f7 v0.25.1 5853ea5b859456e56084214138b886a22bc7bef94240803281e1f14776c4a9a7

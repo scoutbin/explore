@@ -6,7 +6,7 @@
 #include <string.h>
 #include <tree_sitter/api.h>
 
-#define GLUE_VERSION 3
+#define GLUE_VERSION 4
 #define EXPORT(name) __attribute__((export_name(#name)))
 
 // One record per capture, laid out as nine little-endian u32 values.
@@ -127,6 +127,32 @@ EXPORT(explore_query_capture_count) uint32_t explore_query_capture_count(const T
 EXPORT(explore_query_capture_name)
 const char *explore_query_capture_name(const TSQuery *query, uint32_t id, uint32_t *len) {
   return ts_query_capture_name_for_id(query, id, len);
+}
+
+EXPORT(explore_query_pattern_count) uint32_t explore_query_pattern_count(const TSQuery *query) {
+  return ts_query_pattern_count(query);
+}
+
+EXPORT(explore_query_pattern_start) uint32_t explore_query_pattern_start(const TSQuery *query, uint32_t pattern) {
+  return ts_query_start_byte_for_pattern(query, pattern);
+}
+
+// The predicate steps of a pattern as TSQueryPredicateStep records: two little-endian
+// u32 values each, a type (0 done, 1 capture, 2 string) and a capture index or string id.
+// The step count is written to n.
+EXPORT(explore_query_predicate_steps)
+const TSQueryPredicateStep *explore_query_predicate_steps(const TSQuery *query, uint32_t pattern, uint32_t *n) {
+  return ts_query_predicates_for_pattern(query, pattern, n);
+}
+
+EXPORT(explore_query_string_count) uint32_t explore_query_string_count(const TSQuery *query) {
+  return ts_query_string_count(query);
+}
+
+// The string is not NUL-terminated; its length is written to len.
+EXPORT(explore_query_string)
+const char *explore_query_string(const TSQuery *query, uint32_t id, uint32_t *len) {
+  return ts_query_string_value_for_id(query, id, len);
 }
 
 EXPORT(explore_query_delete) void explore_query_delete(TSQuery *query) { ts_query_delete(query); }
