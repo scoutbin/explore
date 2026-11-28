@@ -12,6 +12,8 @@ import (
 )
 
 const (
+	defaultMapBudget     = 1500
+	defaultMapDepth      = 2
 	defaultOutlineBudget = 1500
 	defaultShowBudget    = 2000
 	defaultFindBudget    = 1000

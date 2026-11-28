@@ -40,8 +40,11 @@ type resume struct {
 	opts       options
 }
 
-func (r resume) at(offset int) string {
-	flags := append(slices.Clone(r.flags), "--offset", strconv.Itoa(offset))
+func (r resume) at(offset int) string { return r.with("--offset", strconv.Itoa(offset)) }
+
+// with is the command with extra flags added to the ones it carries.
+func (r resume) with(extra ...string) string {
+	flags := append(slices.Clone(r.flags), extra...)
 	flags = append(flags, r.opts.carry(r.opts.budget)...)
 	args := []string{r.command}
 	if slices.ContainsFunc(r.positional, func(s string) bool { return strings.HasPrefix(s, "-") }) {
@@ -138,12 +141,20 @@ func (p *page) document(k, total, bodySize int) ([]byte, error) {
 			rest = append(rest, pc.ref)
 		}
 		rest = append(rest, p.later...)
-		for n := range rest {
-			if output.Tokens(p.overhead(k, total, rest[:n+1])+bodySize) > p.opts.budget {
-				break
-			}
-			refs = rest[:n+1]
-		}
+		refs = fitRefs(rest, p.opts.budget, func(refs []string) int { return p.overhead(k, total, refs) + bodySize })
 	}
 	return p.doc(k, total, results, refs).Marshal()
+}
+
+// fitRefs returns as many of refs from the start as keep a document within
+// the budget, where size is the bytes of the document that lists them.
+func fitRefs(refs []string, budget int, size func(refs []string) int) []string {
+	var fit []string
+	for n := range refs {
+		if output.Tokens(size(refs[:n+1])) > budget {
+			break
+		}
+		fit = refs[:n+1]
+	}
+	return fit
 }

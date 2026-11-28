@@ -77,7 +77,15 @@ func (s *session) parse(ctx context.Context, eng *engine.Engine, f walk.File, da
 // from the cache or by parsing them in parallel. A file that is no longer
 // readable has none, and failed counts the files that could not be parsed.
 func (s *session) parseAll(ctx context.Context, eng *engine.Engine, files []walk.File) (parsed []*symbols.File, failed int, err error) {
-	out := make([]*symbols.File, len(files))
+	return parseEach(ctx, s, eng, files, func(_ walk.File, res *symbols.File) *symbols.File { return res })
+}
+
+// parseEach parses files like parseAll and keeps what reduce makes of each
+// result, so that a call that needs little of every file does not hold them
+// all. reduce runs on several goroutines at once. A file that is no longer
+// readable or cannot be parsed has the zero value.
+func parseEach[T any](ctx context.Context, s *session, eng *engine.Engine, files []walk.File, reduce func(walk.File, *symbols.File) T) (out []T, failed int, err error) {
+	out = make([]T, len(files))
 	var fails atomic.Int64
 	var mu sync.Mutex
 	var errs []error
@@ -89,7 +97,9 @@ func (s *session) parseAll(ctx context.Context, eng *engine.Engine, files []walk
 		go func() {
 			defer func() { <-sem; wg.Done() }()
 			res, unparsable, err := s.parseStored(ctx, eng, f)
-			out[i] = res
+			if res != nil {
+				out[i] = reduce(f, res)
+			}
 			if unparsable {
 				fails.Add(1)
 			}

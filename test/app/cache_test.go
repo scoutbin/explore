@@ -61,6 +61,9 @@ func TestCachedOutputEqualsUncached(t *testing.T) {
 		name string
 		args []string
 	}{
+		{"map", []string{"map"}},
+		{"map json", []string{"map", "--json"}},
+		{"map tight budget", []string{"map", "--budget", "150"}},
 		{"outline directory", []string{"outline", ".", "--depth", "2"}},
 		{"outline json", []string{"outline", ".", "--depth", "2", "--json"}},
 		{"outline partial file", []string{"outline", "broken.go"}},

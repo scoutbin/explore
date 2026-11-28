@@ -81,7 +81,7 @@ func FoldLine(line, end int, next string) string {
 // CoverageLine is the footer that says what a call scanned and skipped.
 func CoverageLine(c Coverage) string {
 	var b strings.Builder
-	b.WriteString("-- scanned " + number(c.Scanned) + " " + plural(c.Scanned, "file"))
+	b.WriteString("-- scanned " + number(c.Scanned) + " " + Plural(c.Scanned, "file"))
 	if reasons := c.skippedReasons(); len(reasons) > 0 {
 		total := 0
 		parts := make([]string, 0, len(reasons))
@@ -105,7 +105,7 @@ func CoverageLine(c Coverage) string {
 	return b.String()
 }
 
-func plural(n int, word string) string {
+func Plural(n int, word string) string {
 	if n == 1 {
 		return word
 	}

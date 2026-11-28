@@ -40,10 +40,19 @@ type app struct {
 	deps Deps
 }
 
-// Commands returns find, refs, outline and show. env supplies the streams.
+// Commands returns map, find, refs, outline and show. env supplies the streams.
 func Commands(env spine.Env, deps Deps) []*cli.Command {
 	a := &app{env: env, deps: deps}
 	return []*cli.Command{
+		{
+			Name:    "map",
+			Summary: "Show what a codebase is made of and where to start",
+			Flags: slices.Concat(commonFlags(defaultMapBudget), filterFlags(), []cli.Flag{
+				{Name: "depth", Kind: cli.KindString, Default: fmt.Sprint(defaultMapDepth), Help: "Directory levels shown"},
+			}),
+			Args: []cli.Arg{{Name: "path", Variadic: true, Help: "Files or directories to map, relative to the root"}},
+			Run:  func(c *cli.Context) error { return a.finish(c, a.mapCommand(c)) },
+		},
 		{
 			Name:    "find",
 			Summary: "Find symbols, paths and content that match a query",

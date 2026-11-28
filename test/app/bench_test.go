@@ -105,3 +105,64 @@ func BenchmarkOutlineFile(b *testing.B) {
 		})
 	}
 }
+
+const mapBenchFiles = 10000
+
+// generatedModule writes a Go module of mapBenchFiles files in 100 packages,
+// each importing the next, so that map has an import graph to rank.
+func generatedModule(b *testing.B) string {
+	b.Helper()
+	dir := b.TempDir()
+	write := func(rel, content string) {
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	write(".git/HEAD", "ref: refs/heads/main\n")
+	write("go.mod", "module example.com/bench\n\ngo 1.22\n")
+	perPackage := mapBenchFiles / 100
+	for i := range mapBenchFiles {
+		pkg, n := i/perPackage, i%perPackage
+		var src strings.Builder
+		fmt.Fprintf(&src, "package p%d\n\nimport _ \"example.com/bench/area%d/p%d\"\n\n", pkg, (pkg+1)%100/10, (pkg+1)%100)
+		fmt.Fprintf(&src, "// T%[1]d holds state.\ntype T%[1]d struct{ name string }\n\n", n)
+		for j := range 6 {
+			fmt.Fprintf(&src, "func (t *T%[1]d) Method%[2]d(n int) int { return n }\n\n", n, j)
+		}
+		write(fmt.Sprintf("area%d/p%d/f%d.go", pkg/10, pkg, n), src.String())
+	}
+	age(b, dir)
+	return dir
+}
+
+func BenchmarkMap(b *testing.B) {
+	dir := generatedModule(b)
+	args := []string{"map"}
+
+	b.Run("cold", func(b *testing.B) {
+		for range b.N {
+			b.StopTimer()
+			cacheDir, err := os.MkdirTemp("", "explore-bench-cache")
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.StartTimer()
+			runCached(b, dir, cacheDir, testBuild, args...)
+			b.StopTimer()
+			os.RemoveAll(cacheDir)
+		}
+	})
+	b.Run("warm", func(b *testing.B) {
+		cacheDir := b.TempDir()
+		runCached(b, dir, cacheDir, testBuild, args...)
+		runCached(b, dir, cacheDir, testBuild, args...)
+		b.ResetTimer()
+		for range b.N {
+			runCached(b, dir, cacheDir, testBuild, args...)
+		}
+	})
+}
