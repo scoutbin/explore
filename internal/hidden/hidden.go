@@ -10,7 +10,8 @@ import (
 	"github.com/scoutbin/explore/internal/ignore"
 )
 
-const ignoreFile = ".exploreignore"
+// IgnoreFile is the name of the file that holds a repository hide list.
+const IgnoreFile = ".exploreignore"
 
 var (
 	exactNames = []string{
@@ -19,7 +20,7 @@ var (
 		".npmrc", ".yarnrc.yml", ".pypirc", ".netrc", ".git-credentials", ".htpasswd",
 		"credentials", "credentials.json",
 		// A repository's hide list is never shown, so the files that hold it are hidden too.
-		ignoreFile,
+		IgnoreFile,
 	}
 	suffixes = []string{
 		".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx",
@@ -41,7 +42,7 @@ type Set struct {
 // A .exploreignore that cannot be read is an error, so a walk never carries on
 // without a hide list it was meant to apply.
 func (s Set) Extend(root, dir string) (Set, error) {
-	rules, err := ignore.Load(filepath.Join(root, filepath.FromSlash(dir), ignoreFile), dir)
+	rules, err := ignore.Load(filepath.Join(root, filepath.FromSlash(dir), IgnoreFile), dir)
 	if err != nil {
 		return Set{}, err
 	}
