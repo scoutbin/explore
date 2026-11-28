@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/scoutbin/explore/internal/cache"
 	"github.com/scoutbin/explore/internal/engine"
 	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/output"
@@ -65,7 +66,7 @@ func (a *app) outline(c *cli.Context) error {
 		return err
 	}
 	arg := c.Args()[0]
-	s, err := a.open(opts.root)
+	s, err := a.open(opts)
 	if err != nil {
 		return err
 	}
@@ -125,18 +126,22 @@ func (o *outliner) build(ctx context.Context, s *session, eng *engine.Engine, ta
 			continue
 		}
 		l, _ := lang.ByID(f.Lang)
-		data, reason, err := s.load(f.Path, false)
-		if err != nil {
-			return nil, err
-		}
-		var parsed symbols.File
-		if reason == "" {
-			parsed, err = eng.Extract(ctx, l, data)
-		}
-		if reason != "" || err != nil {
-			o.cov.Skipped.Parse++
-			o.cov.Scanned--
-			continue
+		parsed, ok := s.cache.Lookup(l, f)
+		if !ok {
+			data, reason, err := s.load(f.Path, false)
+			if err != nil {
+				return nil, err
+			}
+			var d cache.Digest
+			if reason == "" {
+				parsed, d, err = s.extract(ctx, eng, l, data)
+			}
+			if reason != "" || err != nil {
+				o.cov.Skipped.Parse++
+				o.cov.Scanned--
+				continue
+			}
+			s.cache.Remember(f, d)
 		}
 		head.tier = output.TierParsed
 		if parsed.Partial {

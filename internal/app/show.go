@@ -23,7 +23,7 @@ func (a *app) show(c *cli.Context) error {
 		return err
 	}
 	raws := c.Args()
-	s, err := a.open(opts.root)
+	s, err := a.open(opts)
 	if err != nil {
 		return err
 	}

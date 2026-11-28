@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,9 +12,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/scoutbin/explore/internal/cache"
+	"github.com/scoutbin/explore/internal/engine"
 	"github.com/scoutbin/explore/internal/hidden"
+	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/output"
 	"github.com/scoutbin/explore/internal/root"
+	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
 )
@@ -27,14 +32,15 @@ const (
 )
 
 // session is the root a call works in, with the file system view that cannot
-// leave it.
+// leave it. cache is nil when the call does not use it.
 type session struct {
-	root root.Root
-	fsys *walk.OSFS
+	root  root.Root
+	fsys  *walk.OSFS
+	cache *cache.Cache
 }
 
-func (a *app) open(arg string) (*session, error) {
-	r, err := a.openRoot(arg)
+func (a *app) open(opts options) (*session, error) {
+	r, err := a.openRoot(opts.root)
 	if err != nil {
 		return nil, err
 	}
@@ -42,10 +48,41 @@ func (a *app) open(arg string) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &session{root: r, fsys: fsys}, nil
+	return &session{root: r, fsys: fsys, cache: a.openCache(opts, r)}, nil
 }
 
-func (s *session) Close() { s.fsys.Close() }
+// openCache returns the cache of the call, or nil with a warning when the
+// directory cannot be used.
+func (a *app) openCache(opts options, r root.Root) *cache.Cache {
+	if opts.noCache || a.deps.CacheDir == "" {
+		return nil
+	}
+	c, err := cache.Open(cache.Config{Dir: a.deps.CacheDir, Root: r.Dir, Build: a.deps.Build})
+	if err != nil {
+		a.note("warning: cache ignored: %s: %v", a.deps.CacheDir, err)
+		return nil
+	}
+	return c
+}
+
+func (s *session) Close() {
+	s.cache.Close()
+	s.fsys.Close()
+}
+
+// extract returns the symbols of data, parsed as l, from the cache when it has
+// them. The digest of data comes with them for Remember.
+func (s *session) extract(ctx context.Context, eng *engine.Engine, l lang.Language, data []byte) (symbols.File, cache.Digest, error) {
+	d := cache.Sum(data)
+	if res, ok := s.cache.Get(l, d); ok {
+		return res, d, nil
+	}
+	res, err := eng.Extract(ctx, l, data)
+	if err == nil {
+		s.cache.Put(l, d, res)
+	}
+	return res, d, err
+}
 
 // locate resolves a path the user typed to the path that is read, relative to
 // the root, and stats it. A hidden path is reported exactly like a missing

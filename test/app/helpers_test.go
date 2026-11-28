@@ -24,7 +24,21 @@ type result struct {
 }
 
 // run calls explore with args from the directory dir, as a user would.
-func run(t *testing.T, dir string, args ...string) result {
+func run(t testing.TB, dir string, args ...string) result {
+	t.Helper()
+	return runWith(t, app.Deps{Getwd: func() (string, error) { return dir, nil }, Home: "/nonexistent-home"}, args...)
+}
+
+// runCached is run with a cache in cacheDir, for the build named build.
+func runCached(t testing.TB, dir, cacheDir, build string, args ...string) result {
+	t.Helper()
+	return runWith(t, app.Deps{
+		Getwd: func() (string, error) { return dir, nil }, Home: "/nonexistent-home",
+		CacheDir: cacheDir, Build: build,
+	}, args...)
+}
+
+func runWith(t testing.TB, deps app.Deps, args ...string) result {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	env := spine.Env{
@@ -32,7 +46,6 @@ func run(t *testing.T, dir string, args ...string) result {
 		Stderr: &stderr,
 		Detect: func(bool, bool) term.Mode { return term.Mode{} },
 	}
-	deps := app.Deps{Getwd: func() (string, error) { return dir, nil }, Home: "/nonexistent-home"}
 	code := spine.Run(spine.MustLoad([]byte(manifest)), env, args, app.Commands(env, deps)...)
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }

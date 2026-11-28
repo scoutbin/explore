@@ -121,7 +121,7 @@ func (r *resolver) open(p string) (*source, string, error) {
 		if r.eng == nil {
 			r.eng = engine.New(r.ctx)
 		}
-		if f, err := r.eng.Extract(r.ctx, l, data); err == nil {
+		if f, _, err := r.s.extract(r.ctx, r.eng, l, data); err == nil {
 			src.syms, src.tier = f.Symbols, output.TierParsed
 			if f.Partial {
 				src.tier = output.TierPartial

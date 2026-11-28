@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/scoutbin/explore/internal/cache"
 	"github.com/scoutbin/explore/internal/output"
 	"github.com/scoutbin/explore/internal/root"
 	"github.com/scoutbin/explore/internal/text"
@@ -20,12 +21,17 @@ type Deps struct {
 	Getwd func() (string, error)
 	// Home is the user's home directory, which is never a detected root.
 	Home string
+	// CacheDir is the cache directory. Empty means no cache.
+	CacheDir string
+	// Build identifies the build of explore, so a new build reads no old cache entry.
+	Build string
 }
 
 // OSDeps returns the Deps of the real process.
 func OSDeps() Deps {
 	home, _ := os.UserHomeDir()
-	return Deps{Getwd: os.Getwd, Home: home}
+	dir, _ := cache.DefaultDir()
+	return Deps{Getwd: os.Getwd, Home: home, CacheDir: dir, Build: cache.Build()}
 }
 
 type app struct {
