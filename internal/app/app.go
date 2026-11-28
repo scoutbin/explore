@@ -1,1 +1,122 @@
+// Package app holds explore's commands.
 package app
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/scoutbin/explore/internal/output"
+	"github.com/scoutbin/explore/internal/root"
+	"github.com/scoutbin/explore/internal/text"
+	"github.com/scoutbin/spine"
+	"github.com/scoutbin/spine/cli"
+)
+
+// Deps are the seams the commands run against.
+type Deps struct {
+	// Getwd returns the current directory, where root detection starts.
+	Getwd func() (string, error)
+	// Home is the user's home directory, which is never a detected root.
+	Home string
+}
+
+// OSDeps returns the Deps of the real process.
+func OSDeps() Deps {
+	home, _ := os.UserHomeDir()
+	return Deps{Getwd: os.Getwd, Home: home}
+}
+
+type app struct {
+	env  spine.Env
+	deps Deps
+}
+
+// Commands returns outline and show. env supplies the streams.
+func Commands(env spine.Env, deps Deps) []*cli.Command {
+	a := &app{env: env, deps: deps}
+	return []*cli.Command{
+		{
+			Name:    "outline",
+			Summary: "List the symbols of a file or directory",
+			Flags: append(commonFlags(defaultOutlineBudget),
+				cli.Flag{Name: "offset", Kind: cli.KindString, Default: "0", Help: "Skip the first n outline entries"},
+				cli.Flag{Name: "depth", Kind: cli.KindString, Default: "1", Help: "Directory levels shown"}),
+			Args: []cli.Arg{{Name: "path", Required: true, Help: "File or directory, relative to the root"}},
+			Run:  func(c *cli.Context) error { return a.finish(c, a.outline(c)) },
+		},
+	}
+}
+
+func commonFlags(budget int) []cli.Flag {
+	return []cli.Flag{
+		{Name: "budget", Kind: cli.KindString, Default: fmt.Sprint(budget), Help: "Output cap in estimated tokens"},
+		{Name: "root", Kind: cli.KindString, Help: "Root directory"},
+		{Name: "no-cache", Kind: cli.KindBool, Help: "Neither read nor write the cache for this call"},
+	}
+}
+
+// failure is an error that ends a call with exit code 2 and a message in the
+// error document.
+type failure struct {
+	code string
+	msg  string
+}
+
+func (f *failure) Error() string { return f.msg }
+
+func usage(format string, args ...any) error {
+	return &failure{output.CodeUsage, fmt.Sprintf(format, args...)}
+}
+
+func noPath(arg string) error {
+	return &failure{output.CodePath, fmt.Sprintf("no such path: %q", arg)}
+}
+
+// finish turns a command's error into its exit code. A failure goes to stderr
+// as one line, and to stdout as the error document with --json.
+func (a *app) finish(c *cli.Context, err error) error {
+	var exit *cli.ExitError
+	var f *failure
+	switch {
+	case err == nil, errors.As(err, &exit):
+		return err
+	case errors.As(err, &f):
+	case errors.Is(err, root.ErrNeedRoot):
+		f = &failure{output.CodeRoot, err.Error()}
+	default:
+		f = &failure{output.CodeInternal, err.Error()}
+	}
+	fmt.Fprintf(a.env.Stderr, "error: %s\n", text.Escape(f.msg))
+	if c.Bool("json") {
+		a.env.Stdout.Write(output.ErrorDocument(f.code, f.msg))
+	}
+	return &cli.ExitError{Code: 2}
+}
+
+// note writes an advisory line to stderr.
+func (a *app) note(format string, args ...any) {
+	fmt.Fprintf(a.env.Stderr, "%s\n", text.Escape(fmt.Sprintf(format, args...)))
+}
+
+// openRoot resolves the root from --root or the current directory.
+func (a *app) openRoot(arg string) (root.Root, error) {
+	wd, err := a.deps.Getwd()
+	if err != nil {
+		return root.Root{}, err
+	}
+	var r root.Root
+	switch {
+	case arg == "":
+		r, err = root.Detect(wd, a.deps.Home)
+	case filepath.IsAbs(arg):
+		r, err = root.Open(arg)
+	default:
+		r, err = root.Open(filepath.Join(wd, arg))
+	}
+	if err != nil && !errors.Is(err, root.ErrNeedRoot) {
+		return root.Root{}, &failure{output.CodeRoot, err.Error()}
+	}
+	return r, err
+}

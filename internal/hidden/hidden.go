@@ -66,6 +66,28 @@ func (s Set) Hidden(rel string, isDir bool) bool {
 	return slices.ContainsFunc(s.files, func(r *ignore.Rules) bool { return r.Ignored(rel, isDir) })
 }
 
+// Check reports whether rel is hidden, loading the .exploreignore of the root
+// and of every directory above rel. It is for a caller that has no walk to
+// carry a Set, and it checks the name only: a caller that does not know
+// whether rel is a file or a directory checks both.
+func Check(root, rel string, isDir bool) (bool, error) {
+	set, err := Set{}.Extend(root, "")
+	if err != nil {
+		return false, err
+	}
+	segs := strings.FieldsFunc(rel, func(r rune) bool { return r == '/' })
+	for i := range max(len(segs)-1, 0) {
+		dir := strings.Join(segs[:i+1], "/")
+		if set.Hidden(dir, true) {
+			return true, nil
+		}
+		if set, err = set.Extend(root, dir); err != nil {
+			return false, err
+		}
+	}
+	return set.Hidden(rel, isDir), nil
+}
+
 func credentialFile(name string) bool {
 	name = strings.ToLower(name)
 	if slices.Contains(exactNames, name) {

@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"os"
 
+	"github.com/scoutbin/explore/internal/app"
 	"github.com/scoutbin/spine"
 )
 
@@ -11,5 +12,6 @@ import (
 var manifest []byte
 
 func main() {
-	os.Exit(spine.Run(spine.MustLoad(manifest), spine.OSEnv(), os.Args[1:]))
+	env := spine.OSEnv()
+	os.Exit(spine.Run(spine.MustLoad(manifest), env, os.Args[1:], app.Commands(env, app.OSDeps())...))
 }

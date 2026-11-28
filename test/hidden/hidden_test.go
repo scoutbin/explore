@@ -220,3 +220,42 @@ func TestExtendFailsClosed(t *testing.T) {
 		t.Error("a symlinked .exploreignore was accepted")
 	}
 }
+
+func TestCheck(t *testing.T) {
+	testcases := []struct {
+		name  string
+		files map[string]string
+		rel   string
+		isDir bool
+		want  bool
+	}{
+		{"built-in credential", nil, "a/id_rsa", false, true},
+		{"plain file", map[string]string{".exploreignore": "x\n"}, "a/b.go", false, false},
+		{"root file hides", map[string]string{".exploreignore": "*.private\n"}, "a/b.private", false, true},
+		{"nested file hides below it", map[string]string{"a/.exploreignore": "b.go\n"}, "a/b.go", false, true},
+		{"nested file does not hide beside it", map[string]string{"a/.exploreignore": "b.go\n"}, "c/b.go", false, false},
+		{"a hidden ancestor wins over a nested bang line", map[string]string{".exploreignore": "a/\n", "a/.exploreignore": "!b.go\n"}, "a/b.go", false, true},
+		{"the root", nil, "", true, false},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, content := range tc.files {
+				full := filepath.Join(root, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := hidden.Check(root, tc.rel, tc.isDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("Check(%q, dir=%v) = %v, want %v", tc.rel, tc.isDir, got, tc.want)
+			}
+		})
+	}
+}
