@@ -30,25 +30,38 @@ type candidate struct {
 	info        fs.FileInfo
 }
 
-type verdict uint8
+// Verdict is what looking at a file found.
+type Verdict uint8
 
 const (
-	dropped verdict = iota
-	listed
-	tooBig
-	notUTF8
-	longLines
+	// Dropped is a file that is gone or not a regular file.
+	Dropped Verdict = iota
+	// Listed is a file that can be searched.
+	Listed
+	// Binary is a file left out without a count.
+	Binary
+	TooBig
+	NotUTF8
+	LongLines
 )
+
+// Judged is a file that was looked at, with the verdict. The fields of File are
+// those of the stat the verdict rests on, and Lang is set for a listed file.
+type Judged struct {
+	File    File
+	Verdict Verdict
+}
 
 type inspected struct {
 	file    File
-	verdict verdict
+	verdict Verdict
 }
 
 // inspect looks at the queued files in parallel and returns those that can be
-// searched in queue order, counting the others by reason. Every worker reads
+// searched in queue order, counting the others by reason. judged is every file
+// that was looked at, in queue order. Every worker reads
 // into one buffer of its own, so memory depends on the worker count.
-func (w *walker) inspect() ([]File, error) {
+func (w *walker) inspect() (files []File, judged []Judged, err error) {
 	out := make([]inspected, len(w.queue))
 	errs := make([]error, len(w.queue))
 	var next atomic.Int64
@@ -78,23 +91,27 @@ func (w *walker) inspect() ([]File, error) {
 	wg.Wait()
 	for _, err := range errs {
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	files := make([]File, 0, len(out))
+	files = make([]File, 0, len(out))
+	judged = make([]Judged, 0, len(out))
 	for _, o := range out {
+		if o.verdict != Dropped {
+			judged = append(judged, Judged{o.file, o.verdict})
+		}
 		switch o.verdict {
-		case listed:
+		case Listed:
 			files = append(files, o.file)
-		case tooBig:
+		case TooBig:
 			w.cov.Skipped.Size++
-		case notUTF8:
+		case NotUTF8:
 			w.cov.Skipped.Encoding++
-		case longLines:
+		case LongLines:
 			w.cov.Skipped.LongLines++
 		}
 	}
-	return files, nil
+	return files, judged, nil
 }
 
 // look reads one file and says whether it can be searched. A file that vanished
@@ -109,18 +126,18 @@ func (w *walker) look(buf *bytes.Buffer, c candidate) (inspected, error) {
 		}
 	}
 	if info != nil {
+		file := fileOf(c.rel, info)
 		switch {
 		case !info.Mode().IsRegular():
 			return inspected{}, nil
 		case info.Size() > text.MaxSize:
-			return inspected{verdict: tooBig}, nil
+			return inspected{file, TooBig}, nil
 		case text.BinaryName(c.rel):
-			return inspected{}, nil
+			return inspected{file, Binary}, nil
 		case w.known != nil:
-			file := fileOf(c.rel, info)
-			if l, ok := w.known(file); ok {
+			if v, l, ok := w.known(file); ok {
 				file.Lang = l
-				return inspected{file: file, verdict: listed}, nil
+				return inspected{file, v}, nil
 			}
 		}
 	}
@@ -137,30 +154,30 @@ func (w *walker) look(buf *bytes.Buffer, c candidate) (inspected, error) {
 		case !info.Mode().IsRegular():
 			return inspected{}, nil
 		case info.Size() > text.MaxSize:
-			return inspected{verdict: tooBig}, nil
+			return inspected{fileOf(c.rel, info), TooBig}, nil
 		}
 	}
+	file := fileOf(c.rel, info)
 	buf.Reset()
 	if _, err := buf.ReadFrom(io.LimitReader(f, text.MaxSize+1)); err != nil {
 		return inspected{}, ignoreGone(err)
 	}
 	data := buf.Bytes()
 	if len(data) > text.MaxSize {
-		return inspected{verdict: tooBig}, nil
+		return inspected{file, TooBig}, nil
 	}
 	switch text.Inspect(data) {
 	case text.Binary:
-		return inspected{}, nil
+		return inspected{file, Binary}, nil
 	case text.Encoding:
-		return inspected{verdict: notUTF8}, nil
+		return inspected{file, NotUTF8}, nil
 	case text.LongLines:
-		return inspected{verdict: longLines}, nil
+		return inspected{file, LongLines}, nil
 	}
-	file := fileOf(c.rel, info)
 	if l, ok := lang.Detect(path.Base(c.rel), data[:min(len(data), 256)]); ok {
 		file.Lang = l.ID
 	}
-	return inspected{file: file, verdict: listed}, nil
+	return inspected{file, Listed}, nil
 }
 
 func fileOf(rel string, info fs.FileInfo) File {

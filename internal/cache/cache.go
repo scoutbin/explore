@@ -173,34 +173,35 @@ func (c *Cache) Lookup(l lang.Language, f walk.File) (symbols.File, bool) {
 	return res, ok
 }
 
-// Listed returns the language of f when the manifest knows its stat from a
-// call that judged the file searchable, without reading the file.
-func (c *Cache) Listed(f walk.File) (lang string, ok bool) {
+// Known returns the verdict of an earlier walk about f, and the language of a
+// searchable file, when the manifest knows its stat, without reading the file.
+func (c *Cache) Known(f walk.File) (v walk.Verdict, lang string, ok bool) {
 	if c == nil {
-		return "", false
+		return walk.Dropped, "", false
 	}
 	rec, ok := c.manifest()[f.Path]
 	if !ok || rec.stamp != stampOf(f) {
-		return "", false
+		return walk.Dropped, "", false
 	}
-	return rec.lang, true
+	return rec.verdict, rec.lang, true
 }
 
-// Learn records the files a walk judged searchable, with the stat they had
-// when it looked at them, so that a later call need not read them again.
-func (c *Cache) Learn(files []walk.File) {
+// Learn records the files a walk looked at, with the stat they had when it did
+// and what it found, so that a later call need not read them again.
+func (c *Cache) Learn(judged []walk.Judged) {
 	if c == nil {
 		return
 	}
 	known := c.manifest()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, f := range files {
+	for _, j := range judged {
+		f := j.File
 		if rec, ok := known[f.Path]; ok && rec.stamp == stampOf(f) {
 			continue
 		}
 		if _, ok := c.fresh[f.Path]; !ok {
-			c.fresh[f.Path] = record{stamp: stampOf(f), lang: f.Lang}
+			c.fresh[f.Path] = record{stamp: stampOf(f), verdict: j.Verdict, lang: f.Lang}
 			c.dirty = true
 		}
 	}
@@ -243,7 +244,7 @@ func (c *Cache) Remember(f walk.File, d Digest) {
 		return
 	}
 	c.mu.Lock()
-	c.fresh[f.Path] = record{stamp: stampOf(f), lang: f.Lang, digest: d}
+	c.fresh[f.Path] = record{stamp: stampOf(f), verdict: walk.Listed, lang: f.Lang, digest: d}
 	c.dirty = true
 	c.mu.Unlock()
 }

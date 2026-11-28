@@ -37,10 +37,10 @@ type Options struct {
 	Include, Exclude []string
 	// MaxFiles overrides the file cap. Zero means the package constant.
 	MaxFiles int
-	// Known tells the language of a file whose stat, in the fields of f, an
-	// earlier walk judged searchable. A known file is listed without being read.
-	// It runs on several goroutines at once.
-	Known func(f File) (lang string, ok bool)
+	// Known tells the verdict an earlier walk reached about a file whose stat is
+	// in the fields of f, and the language for a listed file. A known file is
+	// judged without being read. It runs on several goroutines at once.
+	Known func(f File) (v Verdict, lang string, ok bool)
 }
 
 // File is a searchable file.
@@ -83,9 +83,11 @@ type Coverage struct {
 	Truncated bool
 }
 
-// Result is the sorted file list with its coverage.
+// Result is the sorted file list with its coverage. Judged is every file the
+// walk looked at, searchable or not, in walk order.
 type Result struct {
 	Files    []File
+	Judged   []Judged
 	Coverage Coverage
 }
 
@@ -119,13 +121,13 @@ func Walk(r root.Root, fsys FS, o Options) (Result, error) {
 			break
 		}
 	}
-	files, err := w.inspect()
+	files, judged, err := w.inspect()
 	if err != nil {
 		return Result{}, err
 	}
 	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	w.cov.Scanned = len(files)
-	return Result{Files: files, Coverage: w.cov}, nil
+	return Result{Files: files, Judged: judged, Coverage: w.cov}, nil
 }
 
 type hideState struct {
@@ -137,7 +139,7 @@ type walker struct {
 	root             root.Root
 	fsys             FS
 	include, exclude *ignore.Rules
-	known            func(File) (string, bool)
+	known            func(File) (Verdict, string, bool)
 	max              int
 	memo             map[string]hideState
 	seen             map[string]bool

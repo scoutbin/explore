@@ -78,15 +78,15 @@ func (s *session) Close() {
 }
 
 // walk lists the files of the root like walk.Walk. With a cache, files whose
-// stat it knows are listed without being read, and what the walk finds is kept
+// stat it knows are judged without being read, and what the walk finds is kept
 // for the next call.
 func (s *session) walk(o walk.Options) (walk.Result, error) {
 	if s.cache != nil {
-		o.Known = s.cache.Listed
+		o.Known = s.cache.Known
 	}
 	res, err := walk.Walk(s.root, s.fsys, o)
 	if err == nil {
-		s.cache.Learn(res.Files)
+		s.cache.Learn(res.Judged)
 	}
 	return res, err
 }

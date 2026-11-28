@@ -3,6 +3,7 @@ package walk_test
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -541,16 +542,30 @@ func TestKnownFilesAreNotRead(t *testing.T) {
 		"changed.txt":   "changed\n",
 		"toolarge.txt":  strings.Repeat("a\n", 600_000),
 		"nonutf8.txt":   "\xff\xfeh\x00i\x00",
+		"known.dat":     "a\x00b",
+		"known-long.js": "var a = '" + strings.Repeat("x", 5000) + "';\n",
 		"sub/other.txt": "other\n",
 	}}
+	type verdict struct {
+		v    walk.Verdict
+		lang string
+	}
+	knowns := map[string]verdict{
+		"known.txt":     {walk.Listed, ""},
+		"sub/known.go":  {walk.Listed, "go"},
+		"toolarge.txt":  {walk.Listed, ""},
+		"nonutf8.txt":   {walk.NotUTF8, ""},
+		"known.dat":     {walk.Binary, ""},
+		"known-long.js": {walk.LongLines, ""},
+	}
 	var mu sync.Mutex
 	var asked []string
-	known := func(f walk.File) (string, bool) {
+	known := func(f walk.File) (walk.Verdict, string, bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		asked = append(asked, f.Path)
-		lang, ok := map[string]string{"known.txt": "", "sub/known.go": "go", "toolarge.txt": ""}[f.Path]
-		return lang, ok
+		k, ok := knowns[f.Path]
+		return k.v, k.lang, ok
 	}
 	res, rec, err := run(t, fx, walk.Options{Known: known})
 	if err != nil {
@@ -564,8 +579,8 @@ func TestKnownFilesAreNotRead(t *testing.T) {
 	if !slices.Equal(langs, want) {
 		t.Errorf("files\n got  %q\n want %q", langs, want)
 	}
-	if res.Coverage.Skipped != (walk.Skipped{Size: 1, Encoding: 1}) {
-		t.Errorf("skipped %+v: a file too large is judged by its size, whatever is known, and one that is not UTF-8 by its content", res.Coverage.Skipped)
+	if res.Coverage.Skipped != (walk.Skipped{Size: 1, Encoding: 1, LongLines: 1}) {
+		t.Errorf("skipped %+v: a file too large is judged by its size, whatever is known, and the others as they are known", res.Coverage.Skipped)
 	}
 	for _, p := range []string{"pic.png", envFile} {
 		if slices.Contains(asked, p) {
@@ -577,9 +592,44 @@ func TestKnownFilesAreNotRead(t *testing.T) {
 		defer rec.mu.Unlock()
 		return slices.Contains(rec.opened, name)
 	}
-	for name, want := range map[string]bool{"known.txt": false, "sub/known.go": false, "other.txt": true, "sub/other.txt": true, "changed.txt": true, "nonutf8.txt": true} {
+	for name, want := range map[string]bool{
+		"known.txt": false, "sub/known.go": false, "nonutf8.txt": false, "known.dat": false, "known-long.js": false,
+		"other.txt": true, "sub/other.txt": true, "changed.txt": true,
+	} {
 		if opened(name) != want {
 			t.Errorf("%s opened = %v, want %v", name, !want, want)
 		}
+	}
+}
+
+func TestJudgedHasEveryFileThatWasLookedAt(t *testing.T) {
+	fx := fixture{files: map[string]string{
+		"a.go":       "package a\n",
+		"b.dat":      "a\x00b",
+		"c.png":      "not really a png",
+		"d.txt":      "\xff\xfeh\x00i\x00",
+		"e.js":       "var a = '" + strings.Repeat("x", 5000) + "';\n",
+		"f.txt":      strings.Repeat("a\n", 600_000),
+		"ignored/g":  "x\n",
+		".gitignore": "ignored/\n",
+		envFile:      "T=1\n",
+	}}
+	res, _, err := run(t, fx, walk.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]walk.Verdict{}
+	for _, j := range res.Judged {
+		got[j.File.Path] = j.Verdict
+		if j.File.ModTime == 0 || j.File.Size == 0 {
+			t.Errorf("%s has no stat: %+v", j.File.Path, j.File)
+		}
+	}
+	want := map[string]walk.Verdict{
+		".gitignore": walk.Listed, "a.go": walk.Listed, "b.dat": walk.Binary, "c.png": walk.Binary,
+		"d.txt": walk.NotUTF8, "e.js": walk.LongLines, "f.txt": walk.TooBig,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("judged\n got  %v\n want %v", got, want)
 	}
 }

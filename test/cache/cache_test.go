@@ -3,6 +3,7 @@ package cache_test
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"os"
 	"path/filepath"
@@ -73,7 +74,7 @@ func TestLookupFollowsStat(t *testing.T) {
 	}
 }
 
-func TestListedFollowsStat(t *testing.T) {
+func TestKnownFollowsStat(t *testing.T) {
 	testcases := []struct {
 		name   string
 		change func(*walk.File)
@@ -91,19 +92,43 @@ func TestListedFollowsStat(t *testing.T) {
 			dir := t.TempDir()
 			c := open(t, dir, build)
 			f := file("a.go")
-			c.Learn([]walk.File{f})
+			c.Learn([]walk.Judged{{File: f, Verdict: walk.Listed}})
 			c.Close()
 
 			tc.change(&f)
 			c = open(t, dir, build)
-			lang, ok := c.Listed(f)
-			if ok != tc.hit || (ok && lang != "go") {
-				t.Fatalf("listed = %q, %v, want a hit: %v", lang, ok, tc.hit)
+			v, lang, ok := c.Known(f)
+			if ok != tc.hit || (ok && (v != walk.Listed || lang != "go")) {
+				t.Fatalf("known = %v, %q, %v, want a hit: %v", v, lang, ok, tc.hit)
 			}
 			if _, ok := c.Lookup(goLang(t), f); ok {
 				t.Fatal("a file that was never parsed has no result")
 			}
 		})
+	}
+}
+
+func TestKnownKeepsTheVerdictOfARejectedFile(t *testing.T) {
+	dir := t.TempDir()
+	c := open(t, dir, build)
+	verdicts := []walk.Verdict{walk.Listed, walk.Binary, walk.TooBig, walk.NotUTF8, walk.LongLines}
+	var judged []walk.Judged
+	for i, v := range verdicts {
+		f := file(fmt.Sprintf("f%d.txt", i))
+		f.Lang = ""
+		judged = append(judged, walk.Judged{File: f, Verdict: v})
+	}
+	c.Learn(judged)
+	c.Close()
+
+	c = open(t, dir, build)
+	for _, j := range judged {
+		if v, _, ok := c.Known(j.File); !ok || v != j.Verdict {
+			t.Errorf("%s: known = %v, %v, want %v", j.File.Path, v, ok, j.Verdict)
+		}
+		if _, ok := c.Lookup(goLang(t), j.File); ok {
+			t.Errorf("%s: a file that was never parsed has no result", j.File.Path)
+		}
 	}
 }
 
@@ -116,7 +141,7 @@ func TestLearnKeepsTheDigestOfAParsedFile(t *testing.T) {
 	c.Close()
 
 	c = open(t, dir, build)
-	c.Learn([]walk.File{f})
+	c.Learn([]walk.Judged{{File: f, Verdict: walk.Listed}})
 	c.Close()
 	if _, ok := open(t, dir, build).Lookup(goLang(t), f); !ok {
 		t.Fatal("learning an unchanged file dropped its result")
@@ -127,9 +152,9 @@ func TestBuildsDoNotShareWhatWasLearned(t *testing.T) {
 	dir := t.TempDir()
 	c := open(t, dir, build)
 	f := file("a.go")
-	c.Learn([]walk.File{f})
+	c.Learn([]walk.Judged{{File: f, Verdict: walk.Listed}})
 	c.Close()
-	if _, ok := open(t, dir, build+" other").Listed(f); ok {
+	if _, _, ok := open(t, dir, build+" other").Known(f); ok {
 		t.Fatal("a build trusted what another build learned")
 	}
 }
@@ -158,8 +183,8 @@ func TestRecentEditIsNotTrusted(t *testing.T) {
 			if _, ok := c.Lookup(goLang(t), f); ok != tc.trust {
 				t.Fatalf("lookup hit = %v, want %v", ok, tc.trust)
 			}
-			if _, ok := c.Listed(f); ok != tc.trust {
-				t.Fatalf("listed hit = %v, want %v", ok, tc.trust)
+			if _, _, ok := c.Known(f); ok != tc.trust {
+				t.Fatalf("known hit = %v, want %v", ok, tc.trust)
 			}
 			if _, ok := c.Get(goLang(t), d); !ok {
 				t.Fatal("the entry is still found by its content")
@@ -303,6 +328,14 @@ func TestCorruptEntryIsAMiss(t *testing.T) {
 	}
 }
 
+// entryWithVerdict is a manifest of one file whose verdict byte is v.
+func entryWithVerdict(v byte) []byte {
+	b := append(uvarints(1, 1), 'a')
+	b = append(b, uvarints(0, 0, 0, 0, 0)...)
+	b = append(b, v)
+	return append(b, make([]byte, len(cache.Digest{}))...)
+}
+
 func TestCorruptManifestIsAMiss(t *testing.T) {
 	testcases := []struct {
 		name   string
@@ -310,11 +343,13 @@ func TestCorruptManifestIsAMiss(t *testing.T) {
 	}{
 		{"truncated", func(v []byte) []byte { return v[:len(v)/2] }},
 		{"flipped byte", func(v []byte) []byte { v[len(v)-6] ^= 0xff; return v }},
-		{"entry count past the data", func([]byte) []byte { return seal("exm2", uvarints(1<<40)) }},
+		{"entry count past the data", func([]byte) []byte { return seal("exm3", uvarints(1<<40)) }},
 		{"entry count past the cap", func([]byte) []byte {
-			return seal("exm2", append(uvarints(walk.MaxFiles+1), make([]byte, (walk.MaxFiles+1)*38)...))
+			return seal("exm3", append(uvarints(walk.MaxFiles+1), make([]byte, (walk.MaxFiles+1)*39)...))
 		}},
-		{"path past its bound", func([]byte) []byte { return seal("exm2", uvarints(1, 1<<20)) }},
+		{"verdict that is not recorded", func([]byte) []byte { return seal("exm3", entryWithVerdict(byte(walk.Dropped))) }},
+		{"verdict past the last", func([]byte) []byte { return seal("exm3", entryWithVerdict(byte(walk.LongLines)+1)) }},
+		{"path past its bound", func([]byte) []byte { return seal("exm3", uvarints(1, 1<<20)) }},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
