@@ -151,7 +151,7 @@ func TestOrder(t *testing.T) {
 	for _, f := range files {
 		got = append(got, f.Path)
 	}
-	want := []string{"c.go", "b/x.go", "b/x_test.go", "a.go", "z.go"}
+	want := []string{"c.go", "b/x.go", "a.go", "z.go", "b/x_test.go"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("order = %v, want %v", got, want)
 	}

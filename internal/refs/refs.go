@@ -123,13 +123,13 @@ func hasIdent(b []byte, ident string) bool {
 	}
 }
 
-// Order sorts files best first: more sites first, then code before tests,
-// then by path.
+// Order sorts files best first: code before tests, then more sites, then by
+// path.
 func Order(files []File) {
 	slices.SortStableFunc(files, func(a, b File) int {
 		return cmp.Or(
-			cmp.Compare(len(b.Sites), len(a.Sites)),
 			cmp.Compare(boolInt(rank.IsTest(a.Path)), boolInt(rank.IsTest(b.Path))),
+			cmp.Compare(len(b.Sites), len(a.Sites)),
 			strings.Compare(a.Path, b.Path),
 		)
 	})
