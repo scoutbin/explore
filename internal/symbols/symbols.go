@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -339,22 +340,28 @@ func (b *builder) symbol(d *definition) Symbol {
 	return s
 }
 
+// siblingNames matches the names that follow one in a declaration of several, as in
+// `const a, b = 1, 2`.
+var siblingNames = regexp.MustCompile(`^(?:[ \t]*,[ \t]*[\p{L}_][\p{L}\p{N}_]*)+`)
+
 // signature is the text from the end of the name to the start of the body, or to the end
-// of the name's line when there is no body, with whitespace collapsed.
+// of the name's line when there is no body, with whitespace collapsed. Without a body,
+// sibling names after the name are skipped.
 func (b *builder) signature(d *definition) string {
-	end := uint32(len(b.src))
+	start, end := d.name.end, uint32(len(b.src))
 	switch {
 	case d.body != nil:
 		end = d.body.start
 	default:
-		if i := bytes.IndexByte(b.src[d.name.end:], '\n'); i >= 0 {
-			end = d.name.end + uint32(i)
+		if i := bytes.IndexByte(b.src[start:], '\n'); i >= 0 {
+			end = start + uint32(i)
 		}
+		start += uint32(len(siblingNames.Find(b.src[start:end])))
 	}
-	if end <= d.name.end {
+	if end <= start {
 		return ""
 	}
-	return cut(strings.Join(strings.Fields(string(b.src[d.name.end:end])), " "), MaxSignature)
+	return cut(strings.Join(strings.Fields(string(b.src[start:end])), " "), MaxSignature)
 }
 
 func unquote(s string) string {

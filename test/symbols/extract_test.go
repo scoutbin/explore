@@ -136,3 +136,37 @@ func TestContainerAndOrder(t *testing.T) {
 		t.Errorf("symbols = %v, want %v", got, want)
 	}
 }
+
+func TestFallbackSignatureSkipsSiblingNames(t *testing.T) {
+	testcases := []struct {
+		name string
+		tags string
+		src  string
+		want map[string]string
+	}{
+		{"const list", `(const_spec (identifier) @name) @definition.constant`,
+			"package p\nconst a, B = 1, 2\n",
+			map[string]string{"a": "= 1, 2", "B": "= 1, 2"}},
+		{"struct fields", `(field_declaration name: (field_identifier) @name) @definition.field`,
+			"package p\ntype S struct {\n\tName, ID string\n\tX, Y, Z int\n}\n",
+			map[string]string{"Name": "string", "ID": "string", "X": "int", "Y": "int", "Z": "int"}},
+		{"single name keeps its value list", `(const_spec (identifier) @name) @definition.constant`,
+			"package p\nconst c = 1, 2\n",
+			map[string]string{"c": "= 1, 2"}},
+	}
+	rt := newRuntime(t)
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := extract(t, rt, withTags(t, "go", tc.tags), []byte(tc.src))
+			got := map[string]string{}
+			for _, s := range f.Symbols {
+				got[s.Name] = s.Signature
+			}
+			for name, want := range tc.want {
+				if got[name] != want {
+					t.Errorf("%s signature = %q, want %q", name, got[name], want)
+				}
+			}
+		})
+	}
+}
