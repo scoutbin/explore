@@ -1,0 +1,51 @@
+partial: false
+
+symbols:
+7-77 module Dev.Scoutbin.Sample exported=false body=8 sig="" doc=""
+10-47 class Dev.Scoutbin.Sample.Store exported=true body=12 sig="<T> : Base, IDisposable" doc="<summary>Store keeps the sessions of a service.<..."
+14-14 constant Store.Max exported=true body=- sig="= 8;" doc="<summary>The cap on sessions.</summary>"
+15-15 field Store.cache exported=false body=- sig="= new();" doc=""
+16-16 field Store.hits exported=true body=- sig=";" doc=""
+16-16 field Store.misses exported=true body=- sig=";" doc=""
+17-17 field Store.Label exported=false body=- sig=";" doc=""
+18-18 field Store.Changed exported=true body=- sig=";" doc=""
+20-23 method Store.Store exported=true body=21 sig="()" doc=""
+26-27 method Store.Get exported=true body=27 sig="(string key)" doc="<summary>Gets a session.</summary>"
+29-29 field Store.Name exported=true body=- sig="{ get; set; }" doc=""
+31-31 field Store.Size exported=true body=- sig="=> cache.Count;" doc=""
+33-39 method Store.Reset exported=false body=34 sig="()" doc=""
+36-36 function Reset.Local exported=false body=36 sig="()" doc=""
+41-41 method Store.Dispose exported=true body=41 sig="()" doc=""
+43-46 class Store.Inner exported=true body=44 sig="" doc=""
+45-45 field Inner.depth exported=false body=- sig=";" doc=""
+49-49 class Dev.Scoutbin.Sample.Point exported=true body=- sig="(int X, int Y);" doc=""
+49-49 field Point.X exported=false body=49 sig="" doc=""
+49-49 field Point.Y exported=false body=49 sig="" doc=""
+51-54 class Dev.Scoutbin.Sample.Person exported=true body=52 sig="" doc=""
+53-53 field Person.First exported=true body=- sig="{ get; init; }" doc=""
+56-59 type Dev.Scoutbin.Sample.Pair exported=true body=57 sig="" doc=""
+58-58 field Pair.A exported=true body=- sig=";" doc=""
+58-58 field Pair.B exported=true body=- sig=";" doc=""
+62-66 interface Dev.Scoutbin.Sample.IShape exported=true body=63 sig="" doc="<summary>Shape is anything with an area.</summar..."
+64-64 method IShape.Area exported=true body=- sig="();" doc=""
+65-65 field IShape.Label exported=true body=- sig="{ get; }" doc=""
+68-72 enum Dev.Scoutbin.Sample.Color exported=true body=69 sig="" doc=""
+70-70 constant Color.Red exported=false body=- sig="," doc=""
+71-71 constant Color.Green exported=false body=- sig="= 2," doc=""
+74-74 type Dev.Scoutbin.Sample.Handler exported=true body=- sig="(int code);" doc=""
+76-76 class Dev.Scoutbin.Sample.Plain exported=false body=76 sig="" doc=""
+79-79 module Dev.Scoutbin.Other exported=false body=- sig=";" doc=""
+81-81 class Scoped exported=false body=81 sig="" doc=""
+
+imports:
+1 System
+2 System.Collections.Generic
+3 System.Math
+4 System.Text.Json
+5 System.IO
+
+refs:
+22 call Reset
+35 call Run
+37 class Dictionary
+38 class Store
