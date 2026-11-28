@@ -73,21 +73,22 @@ func TestParse(t *testing.T) {
 		in   string
 		want lex.Query
 	}{
-		{"words", "user session", lex.Query{Terms: []lex.Term{{"user"}, {"session"}}}},
-		{"identifier splits into terms", "UserSession", lex.Query{Terms: []lex.Term{{"user"}, {"session"}}}},
-		{"stemmed", "sessions", lex.Query{Terms: []lex.Term{{"session"}}}},
-		{"duplicates collapse", "user User", lex.Query{Terms: []lex.Term{{"user"}}}},
-		{"phrase", `"user session" token`, lex.Query{Terms: []lex.Term{{"user", "session"}, {"token"}}}},
-		{"exclude", "user -admin", lex.Query{Terms: []lex.Term{{"user"}}, Exclude: [][]string{{"admin"}}}},
-		{"exclude identifier", "user -AdminRole", lex.Query{Terms: []lex.Term{{"user"}}, Exclude: [][]string{{"admin", "role"}}}},
-		{"lone dash is dropped", "user - x", lex.Query{Terms: []lex.Term{{"user"}, {"x"}}}},
+		{"words", "user session", lex.Query{Terms: []lex.Term{term("user"), term("session")}}},
+		{"identifier splits into terms", "UserSession", lex.Query{Terms: []lex.Term{term("user"), term("session")}}},
+		{"stemmed, prefix keeps the word", "sessions", lex.Query{Terms: []lex.Term{term("sessions")}}},
+		{"duplicates collapse", "user User", lex.Query{Terms: []lex.Term{term("user")}}},
+		{"phrase", `"user session" token`, lex.Query{Terms: []lex.Term{term("user", "session"), term("token")}}},
+		{"exclude", "user -admin", lex.Query{Terms: []lex.Term{term("user")}, Exclude: [][]string{{"admin"}}}},
+		{"exclude identifier", "user -AdminRole", lex.Query{Terms: []lex.Term{term("user")}, Exclude: [][]string{{"admin", "role"}}}},
+		{"lone dash is dropped", "user - x", lex.Query{Terms: []lex.Term{term("user"), {Stems: []string{"x"}}}}},
+		{"short word and number have no prefix", "go 404", lex.Query{Terms: []lex.Term{{Stems: []string{"go"}}, {Stems: []string{"404"}}}}},
 		{"filters", "Kind:Function lang:Go path:internal/** user", lex.Query{
-			Terms: []lex.Term{{"user"}}, Kinds: []string{"function"}, Langs: []string{"go"}, Paths: []string{"internal/**"},
+			Terms: []lex.Term{term("user")}, Kinds: []string{"function"}, Langs: []string{"go"}, Paths: []string{"internal/**"},
 		}},
-		{"repeated filter", "kind:function kind:method user", lex.Query{Terms: []lex.Term{{"user"}}, Kinds: []string{"function", "method"}}},
-		{"quoted filter value keeps case and spaces", `path:"My Dir/*.go" user`, lex.Query{Terms: []lex.Term{{"user"}}, Paths: []string{"My Dir/*.go"}}},
-		{"unknown key is a term", "http:path", lex.Query{Terms: []lex.Term{{"http"}, {"path"}}}},
-		{"quote ends a word", `foo"bar baz"`, lex.Query{Terms: []lex.Term{{"foo"}, {"bar", "baz"}}}},
+		{"repeated filter", "kind:function kind:method user", lex.Query{Terms: []lex.Term{term("user")}, Kinds: []string{"function", "method"}}},
+		{"quoted filter value keeps case and spaces", `path:"My Dir/*.go" user`, lex.Query{Terms: []lex.Term{term("user")}, Paths: []string{"My Dir/*.go"}}},
+		{"unknown key is a term", "http:path", lex.Query{Terms: []lex.Term{term("http"), term("path")}}},
+		{"quote ends a word", `foo"bar baz"`, lex.Query{Terms: []lex.Term{term("foo"), term("bar", "baz")}}},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -148,4 +149,14 @@ func TestAllStems(t *testing.T) {
 	if got, want := q.AllStems(), []string{"user", "session", "token"}; !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
+}
+
+// term is the Term of a word or phrase given as its tokens, whose Prefix is
+// the last token.
+func term(toks ...string) lex.Term {
+	stems := make([]string, len(toks))
+	for i, tok := range toks {
+		stems[i] = lex.Stem(tok)
+	}
+	return lex.Term{Stems: stems, Prefix: toks[len(toks)-1]}
 }

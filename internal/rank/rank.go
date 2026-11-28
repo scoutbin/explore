@@ -1,6 +1,7 @@
 // Package rank orders find results with a fixed score: BM25F over the fields
-// of a symbol, then match tier, kind of match, location and tie-breaks. The
-// same files and query always give the same order.
+// of a symbol, then match tier, kind of match, location and tie-breaks. Matches
+// that hold the query only as the start of tokens come last. The same files
+// and query always give the same order.
 package rank
 
 import (
@@ -31,6 +32,9 @@ const (
 	BoostPath      = 0.5
 	// FuzzyWeight scales the score of a fuzzy match.
 	FuzzyWeight = 0.5
+	// PrefixWeight scales the term frequency of a query word that a symbol
+	// holds only as the start of a token.
+	PrefixWeight = 0.5
 )
 
 // Class is the kind of match, best first.
@@ -43,12 +47,14 @@ const (
 )
 
 // Tier is how much of the query a match covers, best first. Only a definition
-// can be Exact: its name is the whole query.
+// can be Exact: its name is the whole query. Prefix covers the whole query,
+// but at least one word only as the start of a token.
 type Tier uint8
 
 const (
 	Exact Tier = iota
 	Full
+	Prefix
 	Partial
 )
 
@@ -66,6 +72,7 @@ type Result struct {
 
 	score    float64
 	coverage int
+	prefix   int
 	span     int
 	lower    bool
 }
@@ -139,12 +146,16 @@ func Text(files []File, o Options) []Result {
 	return out
 }
 
+// prefixOnly reports whether every term the match holds is held only as the
+// start of a token. Such a match ranks below every match with a whole token.
+func (r Result) prefixOnly() bool { return r.prefix > 0 && r.prefix == r.coverage }
+
 func sortResults(rs []Result) {
 	slices.SortStableFunc(rs, compare)
 }
 
 func compare(a, b Result) int {
-	if c := cmp.Or(cmp.Compare(a.Class, b.Class), cmp.Compare(a.Tier, b.Tier)); c != 0 {
+	if c := cmp.Or(cmp.Compare(boolInt(a.prefixOnly()), boolInt(b.prefixOnly())), cmp.Compare(a.Class, b.Class), cmp.Compare(a.Tier, b.Tier)); c != 0 {
 		return c
 	}
 	var c int
@@ -158,12 +169,14 @@ func compare(a, b Result) int {
 	case Path:
 		c = cmp.Or(
 			cmp.Compare(b.coverage, a.coverage),
+			cmp.Compare(a.prefix, b.prefix),
 			cmp.Compare(boolInt(a.lower), boolInt(b.lower)),
 			cmp.Compare(depth(a.Path), depth(b.Path)),
 		)
 	case Content:
 		c = cmp.Or(
 			cmp.Compare(b.coverage, a.coverage),
+			cmp.Compare(a.prefix, b.prefix),
 			cmp.Compare(a.span, b.span),
 			cmp.Compare(boolInt(a.lower), boolInt(b.lower)),
 		)
@@ -312,59 +325,75 @@ var boosts = [fields]float64{BoostName, BoostSignature, BoostDoc, BoostOwner, Bo
 
 // doc is a symbol with the statistics BM25F needs.
 type doc struct {
-	file  int
-	sym   int
-	tf    []int // per query stem and field
-	lens  [fields]int
-	held  uint64
-	exact bool
+	file int
+	sym  int
+	tf   []float64 // per query stem and field
+	lens [fields]int
+	held uint64
+	// prefix is the subset of held that is held only as the start of a token.
+	prefix uint64
+	exact  bool
 }
 
 func definitions(q lex.Query, f filter, files []File) []Result {
 	stems := q.AllStems()
+	prefixes := prefixesOf(q, stems)
 	flat := flatten(q.Terms)
 	var docs []doc
 	var sumLen [fields]float64
 	df := make([]int, len(stems))
+	prefixTF := make([]float64, len(stems)*int(fields))
 	n := 0
 	for fi, file := range files {
 		if !f.file(file.Path, file.Lang) {
 			continue
 		}
-		pathStems := lex.Stems(file.Path)
+		pathWords := lex.Split(file.Path)
 		for si := range file.Symbols {
 			s := &file.Symbols[si]
 			if !f.symbol(s) {
 				continue
 			}
-			var fs [fields][]string
-			fs[fName], fs[fSignature], fs[fDoc], fs[fOwner], fs[fPath] = lex.Stems(s.Name), lex.Stems(s.Signature), lex.Stems(s.Doc), lex.Stems(s.Container), pathStems
+			var ws [fields]lex.Words
+			ws[fName], ws[fSignature], ws[fDoc], ws[fOwner], ws[fPath] = lex.Split(s.Name), lex.Split(s.Signature), lex.Split(s.Doc), lex.Split(s.Container), pathWords
 			n++
-			d := doc{file: fi, sym: si, tf: make([]int, len(stems)*int(fields))}
-			seen := false
-			for fl := range fs {
-				d.lens[fl] = len(fs[fl])
-				sumLen[fl] += float64(len(fs[fl]))
-				for _, t := range fs[fl] {
-					if i := slices.Index(stems, t); i >= 0 {
-						d.tf[i*int(fields)+fl]++
-						seen = true
+			d := doc{file: fi, sym: si, tf: make([]float64, len(stems)*int(fields))}
+			clear(prefixTF)
+			for fl := range ws {
+				d.lens[fl] = len(ws[fl].Stems)
+				sumLen[fl] += float64(len(ws[fl].Stems))
+				for k, stem := range ws[fl].Stems {
+					for i, want := range stems {
+						switch {
+						case stem == want:
+							d.tf[i*int(fields)+fl]++
+						case prefixes[i] != "" && strings.HasPrefix(ws[fl].Tokens[k], prefixes[i]):
+							prefixTF[i*int(fields)+fl]++
+						}
 					}
+				}
+			}
+			seen := false
+			for i := range stems {
+				row := d.tf[i*int(fields) : (i+1)*int(fields)]
+				if !slices.ContainsFunc(row, func(c float64) bool { return c > 0 }) {
+					for fl := range row {
+						row[fl] = prefixTF[i*int(fields)+fl] * PrefixWeight
+					}
+				}
+				if slices.ContainsFunc(row, func(c float64) bool { return c > 0 }) {
+					df[i]++
+					seen = true
 				}
 			}
 			if !seen {
 				continue
 			}
-			for i := range stems {
-				if slices.ContainsFunc(d.tf[i*int(fields):(i+1)*int(fields)], func(c int) bool { return c > 0 }) {
-					df[i]++
-				}
-			}
-			if slices.ContainsFunc(q.Exclude, func(e []string) bool { return heldAll(e, fs[:]) }) {
+			if slices.ContainsFunc(q.Exclude, func(e []string) bool { return heldAll(e, ws[:]) }) {
 				continue
 			}
-			d.held = heldTerms(q.Terms, fs[:])
-			d.exact = slices.Equal(fs[fName], flat)
+			d.held, d.prefix = heldTerms(q.Terms, ws[:])
+			d.exact = slices.Equal(ws[fName].Stems, flat)
 			if d.held != 0 {
 				docs = append(docs, d)
 			}
@@ -379,13 +408,35 @@ func definitions(q lex.Query, f filter, files []File) []Result {
 		case d.exact:
 			tier = Exact
 		case bits.OnesCount64(d.held) == len(q.Terms):
-			tier = Full
+			tier = tierOf(d.prefix)
 		}
 		out = append(out, Result{
 			Class: Definition, Tier: tier, Path: file.Path, Start: s.StartLine, End: s.EndLine, Line: s.StartLine, Symbol: s,
 			score:    bm25f(d, df, n, sumLen),
 			coverage: bits.OnesCount64(d.held),
+			prefix:   bits.OnesCount64(d.prefix),
 		})
+	}
+	return out
+}
+
+// tierOf is the tier of a match that covers the whole query, given the terms
+// it holds only as a prefix.
+func tierOf(prefix uint64) Tier {
+	if prefix != 0 {
+		return Prefix
+	}
+	return Full
+}
+
+// prefixesOf lists for each of stems the word that may also match as the start
+// of a token: the last word of the first term that ends in the stem.
+func prefixesOf(q lex.Query, stems []string) []string {
+	out := make([]string, len(stems))
+	for _, t := range q.Terms {
+		if i := slices.Index(stems, t.Stems[len(t.Stems)-1]); out[i] == "" {
+			out[i] = t.Prefix
+		}
 	}
 	return out
 }
@@ -397,7 +448,7 @@ func bm25f(d doc, df []int, n int, sumLen [fields]float64) float64 {
 	for i := range df {
 		var w float64
 		for fl := range fields {
-			tf := float64(d.tf[i*int(fields)+int(fl)])
+			tf := d.tf[i*int(fields)+int(fl)]
 			if tf == 0 {
 				continue
 			}
@@ -418,51 +469,51 @@ func bm25f(d doc, df []int, n int, sumLen [fields]float64) float64 {
 func flatten(terms []lex.Term) []string {
 	var out []string
 	for _, t := range terms {
-		out = append(out, t...)
+		out = append(out, t.Stems...)
 	}
 	return out
 }
 
-// heldTerms returns the set of terms that hold in one of the fields.
-func heldTerms(terms []lex.Term, fs [][]string) uint64 {
-	var set uint64
+// heldTerms returns the set of terms that hold in one of the fields, and the
+// subset that holds only as a prefix.
+func heldTerms(terms []lex.Term, ws []lex.Words) (held, prefix uint64) {
 	for i, t := range terms {
-		if slices.ContainsFunc(fs, func(f []string) bool { return runIn(f, t) }) {
-			set |= 1 << i
+		best := lex.Absent
+		for _, w := range ws {
+			if best = max(best, t.In(w)); best == lex.Whole {
+				break
+			}
+		}
+		switch best {
+		case lex.Whole:
+			held |= 1 << i
+		case lex.Prefixed:
+			held |= 1 << i
+			prefix |= 1 << i
 		}
 	}
-	return set
+	return held, prefix
 }
 
 // heldAll reports whether every stem is in some field.
-func heldAll(stems []string, fs [][]string) bool {
+func heldAll(stems []string, ws []lex.Words) bool {
 	return !slices.ContainsFunc(stems, func(s string) bool {
-		return !slices.ContainsFunc(fs, func(f []string) bool { return slices.Contains(f, s) })
+		return !slices.ContainsFunc(ws, func(w lex.Words) bool { return slices.Contains(w.Stems, s) })
 	})
 }
 
-// runIn reports whether t is a run of adjacent stems of f.
-func runIn(f []string, t lex.Term) bool {
-	for i := 0; i+len(t) <= len(f); i++ {
-		if slices.Equal(f[i:i+len(t)], t) {
-			return true
-		}
-	}
-	return false
-}
-
 func pathMatch(q lex.Query, p string) (Result, bool) {
-	fs := [][]string{lex.Stems(p)}
-	if slices.ContainsFunc(q.Exclude, func(e []string) bool { return heldAll(e, fs) }) {
+	w := lex.Split(p)
+	if slices.ContainsFunc(q.Exclude, func(e []string) bool { return heldAll(e, []lex.Words{w}) }) {
 		return Result{}, false
 	}
-	held := heldTerms(q.Terms, fs)
+	held, prefix := heldTerms(q.Terms, []lex.Words{w})
 	if held == 0 {
 		return Result{}, false
 	}
-	r := Result{Class: Path, Tier: Partial, Path: p, coverage: bits.OnesCount64(held)}
+	r := Result{Class: Path, Tier: Partial, Path: p, coverage: bits.OnesCount64(held), prefix: bits.OnesCount64(prefix)}
 	if r.coverage == len(q.Terms) {
-		r.Tier = Full
+		r.Tier = tierOf(prefix)
 	}
 	return r, true
 }
@@ -477,20 +528,23 @@ func excerpts(file File, hits []scan.Hit, total, context int, lowerOn bool) []Re
 			hi++
 		}
 		group := hits[lo:hi]
-		var terms uint64
+		var terms, whole uint64
 		for _, h := range group {
 			terms |= h.Terms
+			whole |= h.Terms &^ h.Prefix
 		}
+		prefix := terms &^ whole
 		r := Result{
 			Class: Content, Tier: Partial, Path: file.Path, Line: group[0].Line,
 			Start:    max(1, group[0].Line-context),
 			End:      min(file.Lines, group[len(group)-1].Line+context),
 			coverage: bits.OnesCount64(terms),
+			prefix:   bits.OnesCount64(prefix),
 			span:     span(group, bits.OnesCount64(terms)),
 			lower:    lowerOn && Lower(file.Path),
 		}
 		if r.coverage == total {
-			r.Tier = Full
+			r.Tier = tierOf(prefix)
 		}
 		out = append(out, r)
 		lo = hi
@@ -540,7 +594,7 @@ func Fuzzy(q lex.Query, files []File, o Options) []Result {
 		if !f.file(file.Path, file.Lang) {
 			continue
 		}
-		pathStems := lex.Stems(file.Path)
+		pathWords := lex.Split(file.Path)
 		for si := range file.Symbols {
 			s := &file.Symbols[si]
 			if !f.symbol(s) {
@@ -551,8 +605,8 @@ func Fuzzy(q lex.Query, files []File, o Options) []Result {
 				continue
 			}
 			if len(q.Exclude) > 0 {
-				fs := [][]string{lex.Stems(s.Name), pathStems}
-				if slices.ContainsFunc(q.Exclude, func(e []string) bool { return heldAll(e, fs) }) {
+				ws := []lex.Words{lex.Split(s.Name), pathWords}
+				if slices.ContainsFunc(q.Exclude, func(e []string) bool { return heldAll(e, ws) }) {
 					continue
 				}
 			}

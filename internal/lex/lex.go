@@ -16,8 +16,7 @@ const MaxTerms = 64
 
 // Query is a parsed find query.
 type Query struct {
-	// Terms are the required terms in query order. A term of several stems comes
-	// from a quoted phrase: its stems must be adjacent, in order.
+	// Terms are the required terms in query order.
 	Terms []Term
 	// Exclude lists the terms that rule a match out. Each entry matches when all
 	// of its stems are present.
@@ -27,8 +26,78 @@ type Query struct {
 	Kinds, Langs, Paths []string
 }
 
-// Term is a list of stems.
-type Term []string
+// MinPrefix is the fewest letters a word needs to also match as the start of a
+// token.
+const MinPrefix = 3
+
+// Term is a required word or quoted phrase.
+type Term struct {
+	// Stems are the stems of its words. A phrase has several: they must be
+	// adjacent, in order.
+	Stems []string
+	// Prefix is the last word in lower case when it has at least MinPrefix
+	// letters, else empty. A token that starts with it holds the last word
+	// too, but only as a weaker match than the whole token.
+	Prefix string
+}
+
+// Words are the tokens of a text and their stems, in text order.
+type Words struct {
+	Tokens, Stems []string
+}
+
+// Split is Tokens together with Stems.
+func Split(s string) Words {
+	toks := Tokens(s)
+	stems := make([]string, len(toks))
+	for i, t := range toks {
+		stems[i] = Stem(t)
+	}
+	return Words{Tokens: toks, Stems: stems}
+}
+
+// Hold is how a text holds a term, weakest first.
+type Hold uint8
+
+const (
+	Absent Hold = iota
+	// Prefixed means the last word of the term only starts a token.
+	Prefixed
+	// Whole means the stems of the term are adjacent stems of the text.
+	Whole
+)
+
+// In reports how w holds t.
+func (t Term) In(w Words) Hold {
+	n := len(t.Stems)
+	held := Absent
+	for i := 0; i+n <= len(w.Stems); i++ {
+		if !slices.Equal(w.Stems[i:i+n-1], t.Stems[:n-1]) {
+			continue
+		}
+		switch {
+		case w.Stems[i+n-1] == t.Stems[n-1]:
+			return Whole
+		case t.Prefix != "" && strings.HasPrefix(w.Tokens[i+n-1], t.Prefix):
+			held = Prefixed
+		}
+	}
+	return held
+}
+
+// term reads the tokens of a word or phrase as a Term.
+func term(toks []string) Term {
+	stems := make([]string, len(toks))
+	for i, t := range toks {
+		stems[i] = Stem(t)
+	}
+	last := toks[len(toks)-1]
+	t := Term{Stems: stems}
+	if len([]rune(last)) >= MinPrefix && !strings.ContainsFunc(last, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		t.Prefix = last
+	}
+	return t
+}
 
 var (
 	// ErrNoTerms is returned for a query without a required term.
@@ -132,7 +201,7 @@ func Stems(s string) []string {
 func (q Query) AllStems() []string {
 	var out []string
 	for _, t := range q.Terms {
-		for _, s := range t {
+		for _, s := range t.Stems {
 			if !slices.Contains(out, s) {
 				out = append(out, s)
 			}
@@ -174,11 +243,11 @@ func (q *Query) next(rs []rune, i int) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		stems := Stems(phrase)
-		if len(stems) == 0 {
+		toks := Tokens(phrase)
+		if len(toks) == 0 {
 			return 0, errors.New("empty quoted phrase")
 		}
-		q.addTerm(stems)
+		q.addTerm(term(toks))
 		return next, nil
 	}
 	end := wordEnd(rs, i)
@@ -207,14 +276,14 @@ func (q *Query) next(rs []rune, i int) (int, error) {
 			return end, nil
 		}
 	}
-	for _, stem := range Stems(word) {
-		q.addTerm([]string{stem})
+	for _, tok := range Tokens(word) {
+		q.addTerm(term([]string{tok}))
 	}
 	return end, nil
 }
 
 func (q *Query) addTerm(t Term) {
-	if !slices.ContainsFunc(q.Terms, func(o Term) bool { return slices.Equal(o, t) }) {
+	if !slices.ContainsFunc(q.Terms, func(o Term) bool { return slices.Equal(o.Stems, t.Stems) }) {
 		q.Terms = append(q.Terms, t)
 	}
 }

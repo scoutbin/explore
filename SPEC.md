@@ -121,7 +121,7 @@ spine adds `--json`, `--no-color` and `-h`.
 
 ### Queries
 
-`find` takes a plain query. Its terms match identifier tokens, case-insensitively: names, paths and content are split at case changes, digits and separators, so `user session` matches `UserSession`, `user_session` and `user-session`. Terms are also stemmed (section 8). A query can narrow results with `kind:`, `lang:` and `path:` filters (`path:` takes a `.gitignore`-style pattern), exclude a term with `-term` and require terms as adjacent tokens in order with quotes.
+`find` takes a plain query. Its terms match identifier tokens, case-insensitively: names, paths and content are split at case changes, digits and separators, so `user session` matches `UserSession`, `user_session` and `user-session`. Terms are also stemmed (section 8). A term of three or more letters also matches any token that starts with it, so `spin` finds `spine`; this is a weaker match than the whole token (section 8). A query can narrow results with `kind:`, `lang:` and `path:` filters (`path:` takes a `.gitignore`-style pattern), exclude a term with `-term` and require terms as adjacent tokens in order with quotes. An excluded term matches whole tokens only. In a quoted phrase only the last word may match as the start of a token.
 
 `refs` takes one name, or `Type.member`. It has no query syntax; filters come from flags. Without type information, `Type.member` uses a textual rule: it keeps the sites of `member` in files where the token `Type` also appears. It only removes sites, never adds them.
 
@@ -483,7 +483,13 @@ Symbols are scored with BM25F over five fields:
 | owner     | 1.0   |
 | path      | 0.5   |
 
-Terms are split identifiers, lowercased and stemmed. The stemmer only strips the English suffixes `s`, `es`, `ed`, `ing` and `er` from tokens of at least five letters, so a stem is always a prefix of the words that map to it. Document frequencies come from the candidate files of the call (section 10), which keeps the score deterministic for a given root and query. On top of the BM25F score:
+Terms are split identifiers, lowercased and stemmed. The stemmer only strips the English suffixes `s`, `es`, `ed`, `ing` and `er` from tokens of at least five letters, so a stem is always a prefix of the words that map to it. A query word of three or more letters also matches, in every field, a token that starts with it, as typed rather than stemmed. Such a prefix match is weaker than a whole-token match:
+
+- Where a symbol holds the word as a whole token in no field, its term frequency in each field counts at 0.5 for a prefix match. Where it holds the whole token, prefix matches add nothing, so a query of whole tokens scores as it would without prefix matching.
+- A definition, path or excerpt that covers the whole query but at least one word only by prefix is in the tier `prefix`, between full coverage and partial coverage. Among paths and excerpts of equal coverage, those with fewer prefix-only words rank first.
+- A match whose every word holds only by prefix ranks below every match that holds a whole token, whatever its kind or tier. Among themselves such matches rank by the rules below.
+
+Document frequencies come from the candidate files of the call (section 10), which keeps the score deterministic for a given root and query. On top of the BM25F score:
 
 1. Match tier: an exact name match ranks above full term coverage, which ranks above partial coverage.
 2. Definitions rank above path matches, which rank above content matches.
@@ -492,7 +498,7 @@ Terms are split identifiers, lowercased and stemmed. The stemmer only strips the
 
 Content matches, and all of `find --text`, are scored per excerpt by query term coverage, then proximity of the terms, then the location rule above. Tie-break is path, then line.
 
-When the exact pass finds nothing, `find` retries with prefix and single-typo matches on symbol names at a reduced weight, and marks those results `fuzzy`. The fuzzy pass needs the symbols of every parsed file in the scope, so on a cold cache it costs about as much as `map`.
+When the main pass, prefix matches included, finds nothing, `find` retries with prefix and single-typo matches on symbol names at a reduced weight, and marks those results `fuzzy`. The fuzzy pass needs the symbols of every parsed file in the scope, so on a cold cache it costs about as much as `map`.
 
 ### `refs`
 
@@ -624,6 +630,7 @@ Languages:
 - Every embedded module matches its SHA-256 in `grammars.lock`.
 - Each extension and shebang in the language table maps to its language. Fixtures cover `@body` signatures and `@import` edges for every built-in language.
 - For every query in a fixed test set, the raw-byte candidate scan selects a superset of the files that hold a match.
+- A query word of three letters or more finds tokens that start with it (`spin` and `spi` find `spine`), a word of two letters does not, a whole-token match ranks above a prefix match, and `-term` excludes whole tokens only.
 - A file that makes a grammar exceed the parse time limit or memory cap is counted as skipped for `parse`, and the rest of the call completes.
 - A file with a syntax error still yields the symbols outside the broken region.
 

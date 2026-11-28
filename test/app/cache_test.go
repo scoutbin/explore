@@ -73,7 +73,7 @@ func TestCachedOutputEqualsUncached(t *testing.T) {
 		{"show tight budget", []string{"show", "a.go", "--budget", "100"}},
 		{"find symbols", []string{"find", "store"}},
 		{"find json", []string{"find", "store", "--json"}},
-		{"find fuzzy", []string{"find", "stor", "--json"}},
+		{"find fuzzy", []string{"find", "stare", "--json"}},
 		{"find in a partial file", []string{"find", "ok"}},
 		{"find text", []string{"find", "--text", "store"}},
 		{"refs", []string{"refs", "Store"}},

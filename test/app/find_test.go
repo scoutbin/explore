@@ -112,7 +112,20 @@ func TestFindText(t *testing.T) {
 		},
 		{
 			"fuzzy matches are marked",
-			[]string{"find", "stor"},
+			[]string{"find", "stare"},
+			"a.go:8 [fuzzy] function NewStore(db string) *Store\n" +
+				"a.go:4 [fuzzy] type Store\n" +
+				"a_test.go:3 [fuzzy] function TestNewStore(t *testing.T)\n",
+		},
+		{
+			"the start of a name matches",
+			[]string{"find", "stor kind:function"},
+			"a.go:8 function NewStore(db string) *Store\n" +
+				"a_test.go:3 function TestNewStore(t *testing.T)\n",
+		},
+		{
+			"a term of two letters is not a prefix, only fuzzy",
+			[]string{"find", "st"},
 			"a.go:8 [fuzzy] function NewStore(db string) *Store\n" +
 				"a.go:4 [fuzzy] type Store\n" +
 				"a_test.go:3 [fuzzy] function TestNewStore(t *testing.T)\n",
@@ -175,12 +188,42 @@ func TestFindText(t *testing.T) {
 	}
 }
 
+// A prefix-only match is added below the matches a whole-token query has, and
+// changes none of them.
+func TestFindPrefixMatchesComeLast(t *testing.T) {
+	prefixOnly := files{"storefront.go": "package a\n\nfunc Storefront() {}\n"}
+	for _, args := range [][]string{{"find", "store"}, {"find", "store", "--json"}} {
+		base := run(t, fixture(t, findFiles), args...)
+		extended := run(t, fixture(t, findFiles.with(prefixOnly)), args...)
+		if base.code != 0 || extended.code != 0 {
+			t.Fatalf("%v: %+v %+v", args, base, extended)
+		}
+		if !strings.HasSuffix(args[len(args)-1], "json") {
+			want, got := resultLines(base.stdout), resultLines(extended.stdout)
+			if len(got) <= len(want) || !slices.Equal(got[:len(want)], want) {
+				t.Fatalf("results of %v\n%q\nare not those of the base followed by prefix matches\n%q", args, got, want)
+			}
+			continue
+		}
+		want, got := refsOfJSON(t, base.stdout), refsOfJSON(t, extended.stdout)
+		if len(got) <= len(want) || !slices.Equal(got[:len(want)], want) {
+			t.Fatalf("refs of %v\n%q\nare not those of the base followed by prefix matches\n%q", args, got, want)
+		}
+	}
+}
+
+// resultLines are the lines of a text output without its coverage line.
+func resultLines(stdout string) []string {
+	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	return lines[:len(lines)-1]
+}
+
 func TestFindIsByteIdentical(t *testing.T) {
 	dir := fixture(t, findFiles)
 	for _, args := range [][]string{
 		{"find", "store"},
 		{"find", "store", "--json"},
-		{"find", "stor", "--json"},
+		{"find", "stare", "--json"},
 		{"find", "--text", "e", "--budget", "150"},
 	} {
 		first := run(t, dir, args...)
@@ -404,7 +447,7 @@ func TestFindJSON(t *testing.T) {
 				t.Fatalf("result %+v", got)
 			}
 		}},
-		{"fuzzy", []string{"stor"}, func(t *testing.T, rs []findResult) {
+		{"fuzzy", []string{"stare"}, func(t *testing.T, rs []findResult) {
 			for _, r := range rs {
 				if r.Match != "fuzzy" || r.Symbol == nil {
 					t.Fatalf("result %+v", r)

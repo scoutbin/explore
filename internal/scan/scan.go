@@ -32,10 +32,12 @@ const (
 )
 
 // Hit is a line that matched. Terms is the set of query terms the line holds,
-// one bit per term.
+// one bit per term. Prefix is the subset of Terms the line holds only as the
+// start of a token.
 type Hit struct {
-	Line  int
-	Terms uint64
+	Line   int
+	Terms  uint64
+	Prefix uint64
 }
 
 // FileHits are the hits of one file, in line order.
@@ -59,8 +61,9 @@ type Matcher struct {
 	// case, has no hit and its lines are not examined. No needles means every
 	// file is examined.
 	Needles []string
-	// Line returns the terms a line holds, zero when it is not a hit.
-	Line func(line []byte) uint64
+	// Line returns the terms a line holds and which of them only as a prefix.
+	// The terms are zero when the line is not a hit.
+	Line func(line []byte) (terms, prefix uint64)
 }
 
 // Search finds the hit lines of files, which come from a walk of fsys.
@@ -153,13 +156,13 @@ func toBytes(needles []string) [][]byte {
 
 // lineHits returns the hit lines of data. It reads one hit past MaxFileHits,
 // which tells the caller that hits were dropped.
-func lineHits(data []byte, match func([]byte) uint64) []Hit {
+func lineHits(data []byte, match func([]byte) (uint64, uint64)) []Hit {
 	var hits []Hit
 	lines := text.NewLines(data)
 	for n := 1; n <= lines.Count() && len(hits) <= MaxFileHits; n++ {
 		line, _ := lines.Line(n)
-		if terms := match(line); terms != 0 {
-			hits = append(hits, Hit{Line: n, Terms: terms})
+		if terms, prefix := match(line); terms != 0 {
+			hits = append(hits, Hit{Line: n, Terms: terms, Prefix: prefix})
 		}
 	}
 	return hits

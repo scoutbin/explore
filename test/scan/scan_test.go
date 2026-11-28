@@ -111,13 +111,20 @@ func TestTerms(t *testing.T) {
 		name  string
 		query string
 		want  map[int]uint64
+		// prefix is the terms held only as the start of a token, by line.
+		prefix map[int]uint64
 	}{
-		{"split identifiers match", "user session", map[int]uint64{1: 3, 2: 3, 3: 3, 4: 2, 5: 3, 7: 3, 9: 3}},
-		{"single term reports its bit", "token", map[int]uint64{2: 1, 9: 1}},
-		{"phrase needs adjacency", `"user session"`, map[int]uint64{1: 1, 2: 1, 5: 1, 7: 1, 9: 1}},
-		{"phrase and word", `"user session" token`, map[int]uint64{1: 1, 2: 3, 5: 1, 7: 1, 9: 3}},
-		{"exclusion drops the line", "user session -admin", map[int]uint64{1: 3, 2: 3, 3: 3, 4: 2, 7: 3, 9: 3}},
-		{"whole word does not match a longer one", "session", map[int]uint64{1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 7: 1, 9: 1}},
+		{"split identifiers match", "user session", map[int]uint64{1: 3, 2: 3, 3: 3, 4: 2, 5: 3, 7: 3, 8: 1, 9: 3}, map[int]uint64{8: 1}},
+		{"single term reports its bit", "token", map[int]uint64{2: 1, 9: 1}, nil},
+		{"phrase needs adjacency", `"user session"`, map[int]uint64{1: 1, 2: 1, 5: 1, 7: 1, 9: 1}, nil},
+		{"phrase and word", `"user session" token`, map[int]uint64{1: 1, 2: 3, 5: 1, 7: 1, 9: 3}, nil},
+		{"exclusion drops the line", "user session -admin", map[int]uint64{1: 3, 2: 3, 3: 3, 4: 2, 7: 3, 8: 1, 9: 3}, map[int]uint64{8: 1}},
+		{"a token is not matched inside", "session", map[int]uint64{1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 7: 1, 9: 1}, nil},
+		{"start of a token matches", "sess", map[int]uint64{1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 7: 1, 9: 1}, map[int]uint64{1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 7: 1, 9: 1}},
+		{"term of two letters is whole-token only", "se", map[int]uint64{}, nil},
+		{"last word of a phrase may be a prefix", `"user sess"`, map[int]uint64{1: 1, 2: 1, 5: 1, 7: 1, 9: 1}, map[int]uint64{1: 1, 2: 1, 5: 1, 7: 1, 9: 1}},
+		{"first word of a phrase is whole-token", `"use session"`, map[int]uint64{}, nil},
+		{"exclusion is whole-token", "session -sess", map[int]uint64{1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 7: 1, 9: 1}, nil},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -129,14 +136,20 @@ func TestTerms(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := map[int]uint64{}
+			got, prefix := map[int]uint64{}, map[int]uint64{}
 			for _, f := range res.Files {
 				for _, h := range f.Hits {
 					got[h.Line] = h.Terms
+					if h.Prefix != 0 {
+						prefix[h.Line] = h.Prefix
+					}
 				}
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+			if len(prefix) != len(tc.prefix) || (len(prefix) > 0 && !reflect.DeepEqual(prefix, tc.prefix)) {
+				t.Fatalf("prefix-only terms %v, want %v", prefix, tc.prefix)
 			}
 		})
 	}
@@ -155,7 +168,7 @@ func TestCandidatesAreASupersetOfHits(t *testing.T) {
 		"plain.md":  "nothing relevant\n",
 		"empty.txt": "",
 	}
-	queries := []string{"user session", "sessions", "server", "parser", "istanbul", "base 64", `"user session"`, "encode", "x -y z"}
+	queries := []string{"user session", "sessions", "server", "parser", "istanbul", "base 64", `"user session"`, "encode", "x -y z", "sess", "stor", "pars", "enco", "base", "ist", `"user sess"`}
 	fsys, walked, _ := repo(t, files)
 	for _, query := range queries {
 		t.Run(query, func(t *testing.T) {

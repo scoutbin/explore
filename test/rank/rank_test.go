@@ -47,6 +47,71 @@ func TestFindOrder(t *testing.T) {
 			},
 		},
 		{
+			name:  "a whole token beats a prefix match whatever the field",
+			query: "spine",
+			files: []rank.File{file("a.go", sym("Spineless", 1), sym("Handle", 10, doc("the spine here")), sym("Spine", 20))},
+			want:  []string{"def a.go:20 Spine", "def a.go:10 Handle", "def a.go:1 Spineless"},
+		},
+		{
+			name:  "a whole token in content beats a prefix definition",
+			query: "spine",
+			files: []rank.File{
+				file("a.go", sym("Spineless", 1)),
+				{Path: "b.txt", Lines: 9, Hits: []scan.Hit{{Line: 3, Terms: 1}}},
+			},
+			want: []string{"content b.txt:3-3", "def a.go:1 Spineless"},
+		},
+		{
+			name:  "a prefix of three letters matches",
+			query: "spi",
+			files: []rank.File{file("a.go", sym("Spine", 1), sym("Other", 10))},
+			want:  []string{"def a.go:1 Spine"},
+		},
+		{
+			name:  "a term of two letters matches whole tokens only",
+			query: "sp",
+			files: []rank.File{file("a.go", sym("Spine", 1), sym("Sp", 10))},
+			want:  []string{"def a.go:10 Sp"},
+		},
+		{
+			name:  "exclusion is whole-token",
+			query: "spi -spin",
+			files: []rank.File{file("a.go", sym("Spine", 1), sym("Spin", 10), sym("Spinner", 20))},
+			want:  []string{"def a.go:1 Spine", "def a.go:20 Spinner"},
+		},
+		{
+			name:  "full coverage by prefix ranks between whole coverage and partial",
+			query: "user sess",
+			files: []rank.File{file("a.go", sym("User", 1), sym("UserSession", 10), sym("NewUserSess", 20), sym("UserSess", 30))},
+			want: []string{
+				"def a.go:30 UserSess",
+				"def a.go:20 NewUserSess",
+				"def a.go:10 UserSession",
+				"def a.go:1 User",
+			},
+		},
+		{
+			name:  "the last word of a phrase may be a prefix",
+			query: `"user sess"`,
+			files: []rank.File{file("a.go", sym("SessionUser", 1), sym("UserSession", 10))},
+			want:  []string{"def a.go:10 UserSession"},
+		},
+		{
+			name:  "a path holds a word by prefix below a whole word",
+			query: "session",
+			files: []rank.File{file("a/sessionize.go"), file("b/sessions.go")},
+			want:  []string{"path b/sessions.go", "path a/sessionize.go"},
+		},
+		{
+			name:  "an excerpt with a whole token beats one with a prefix",
+			query: "spine",
+			files: []rank.File{
+				{Path: "a.txt", Lines: 9, Hits: []scan.Hit{{Line: 3, Terms: 1, Prefix: 1}}},
+				{Path: "b.txt", Lines: 9, Hits: []scan.Hit{{Line: 3, Terms: 1}}},
+			},
+			want: []string{"content b.txt:3-3", "content a.txt:3-3"},
+		},
+		{
 			name:  "field boosts: a name match beats a doc match",
 			query: "parse",
 			files: []rank.File{file("a.go", sym("Handle", 1, doc("parse the input")), sym("ParseInput", 10))},

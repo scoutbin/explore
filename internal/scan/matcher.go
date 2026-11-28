@@ -19,59 +19,54 @@ func Literal(q string) (Matcher, error) {
 	}
 	if strings.ContainsFunc(q, unicode.IsUpper) {
 		needle := []byte(q)
-		return Matcher{Needles: []string{strings.ToLower(q)}, Line: func(line []byte) uint64 {
+		return Matcher{Needles: []string{strings.ToLower(q)}, Line: func(line []byte) (uint64, uint64) {
 			return found(bytes.Contains(line, needle))
 		}}, nil
 	}
 	needle := []byte(strings.ToLower(q))
-	return Matcher{Needles: []string{string(needle)}, Line: func(line []byte) uint64 {
+	return Matcher{Needles: []string{string(needle)}, Line: func(line []byte) (uint64, uint64) {
 		return found(bytes.Contains(bytes.ToLower(line), needle))
 	}}, nil
 }
 
 // Regex matches lines that re matches, with the case rules of re.
 func Regex(re *regexp.Regexp) Matcher {
-	return Matcher{Line: func(line []byte) uint64 { return found(re.Match(line)) }}
+	return Matcher{Line: func(line []byte) (uint64, uint64) { return found(re.Match(line)) }}
 }
 
 // Terms matches lines that hold a term of q, each as identifier tokens: a term
-// is held when its stem is the stem of a token, a quoted phrase when its stems
-// are adjacent and in order. Bit i of a hit is set for q.Terms[i]. A line that
-// holds an excluded term is not a hit.
+// is held when its stem is the stem of a token, or its last word starts a
+// token. A quoted phrase is held when its stems are adjacent and in order. Bit
+// i is set for q.Terms[i], and in prefix when the term is held only by the
+// start of a token. A line that holds an excluded term is not a hit.
 func Terms(q lex.Query) Matcher {
-	return Matcher{Needles: q.AllStems(), Line: func(line []byte) uint64 {
-		stems := lex.Stems(string(line))
-		if len(stems) == 0 {
-			return 0
+	return Matcher{Needles: q.AllStems(), Line: func(line []byte) (uint64, uint64) {
+		w := lex.Split(string(line))
+		if len(w.Stems) == 0 {
+			return 0, 0
 		}
-		var terms uint64
+		var terms, prefix uint64
 		for i, t := range q.Terms {
-			if holds(stems, t) {
+			switch t.In(w) {
+			case lex.Whole:
 				terms |= 1 << i
+			case lex.Prefixed:
+				terms |= 1 << i
+				prefix |= 1 << i
 			}
 		}
-		if terms == 0 || slices.ContainsFunc(q.Exclude, func(e []string) bool { return holdsAll(stems, e) }) {
-			return 0
+		if terms == 0 || slices.ContainsFunc(q.Exclude, func(e []string) bool { return holdsAll(w.Stems, e) }) {
+			return 0, 0
 		}
-		return terms
+		return terms, prefix
 	}}
 }
 
-func found(ok bool) uint64 {
+func found(ok bool) (uint64, uint64) {
 	if ok {
-		return 1
+		return 1, 0
 	}
-	return 0
-}
-
-// holds reports whether stems has t as a run of adjacent stems.
-func holds(stems []string, t lex.Term) bool {
-	for i := range stems {
-		if i+len(t) <= len(stems) && slices.Equal(stems[i:i+len(t)], t) {
-			return true
-		}
-	}
-	return false
+	return 0, 0
 }
 
 func holdsAll(stems, want []string) bool {
