@@ -5,6 +5,8 @@ import (
 	"errors"
 	"hash/crc32"
 	"math"
+
+	"github.com/scoutbin/explore/internal/shape"
 )
 
 var errCorrupt = errors.New("cache file is corrupt")
@@ -39,6 +41,19 @@ func (w *writer) varint(n int64)   { w.b = binary.AppendVarint(w.b, n) }
 func (w *writer) str(s string) {
 	w.uvarint(uint64(len(s)))
 	w.b = append(w.b, s...)
+}
+
+// shape writes a body's fingerprint. A body without tokens is its size alone.
+func (w *writer) shape(s shape.Shape) {
+	w.uvarint(uint64(s.Size))
+	if s.Size == 0 {
+		return
+	}
+	w.b = binary.LittleEndian.AppendUint64(w.b, s.Whole)
+	w.uvarint(uint64(len(s.Grams)))
+	for _, g := range s.Grams {
+		w.b = binary.LittleEndian.AppendUint32(w.b, g)
+	}
 }
 
 func (w *writer) flag(v bool) {
@@ -107,6 +122,33 @@ func (r *reader) bytes(n int) []byte {
 func (r *reader) str(limit int) string {
 	n := r.uvarint(uint64(limit))
 	return string(r.bytes(int(n)))
+}
+
+// shape reads a fingerprint. Its grams must be distinct and ascending, which
+// matching relies on.
+func (r *reader) shape() shape.Shape {
+	size := r.uvarint(math.MaxInt32)
+	if size == 0 {
+		return shape.Shape{}
+	}
+	s := shape.Shape{Size: int(size)}
+	if b := r.bytes(8); len(b) == 8 {
+		s.Whole = binary.LittleEndian.Uint64(b)
+	}
+	n := r.uvarint(shape.MaxGrams)
+	b := r.bytes(int(n) * 4)
+	if n > 0 && len(b) == int(n)*4 {
+		s.Grams = make([]uint32, n)
+		for i := range s.Grams {
+			s.Grams[i] = binary.LittleEndian.Uint32(b[i*4:])
+		}
+		for i := 1; i < len(s.Grams); i++ {
+			if s.Grams[i] <= s.Grams[i-1] {
+				r.fail()
+			}
+		}
+	}
+	return s
 }
 
 func (r *reader) flag() bool {

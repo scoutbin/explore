@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/scoutbin/explore/internal/lang"
+	"github.com/scoutbin/explore/internal/shape"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/wasm"
 )
@@ -47,6 +48,10 @@ var kindNames = [...]string{"function", "method", "class", "interface", "type", 
 
 func (k Kind) String() string { return kindNames[k] }
 
+// Callable reports whether a symbol of this kind has a body whose shape is
+// compared.
+func (k Kind) Callable() bool { return k == Function || k == Method }
+
 // ParseKind returns the kind named name, which is a definition tag.
 func ParseKind(name string) (Kind, bool) {
 	i := slices.Index(kindNames[:], name)
@@ -73,6 +78,9 @@ type Symbol struct {
 	// BodyLine is the line where the body starts, or 0 when the query has no @body.
 	// The head of the symbol is StartLine through BodyLine.
 	BodyLine int
+	// Shape is the fingerprint of the body of a callable symbol, and the zero
+	// Shape for any other.
+	Shape shape.Shape
 }
 
 // Reference is a use of a name, as captured by @reference.<kind>.
@@ -104,6 +112,10 @@ func Extract(ctx context.Context, inst *wasm.Instance, l lang.Language, src []by
 		return File{}, err
 	}
 	defer tree.Close(ctx)
+	return extractTree(ctx, inst, l, tree, src)
+}
+
+func extractTree(ctx context.Context, inst *wasm.Instance, l lang.Language, tree *wasm.Tree, src []byte) (File, error) {
 	partial, err := inst.HasError(ctx, tree)
 	if err != nil {
 		return File{}, err
@@ -127,6 +139,9 @@ func Extract(ctx context.Context, inst *wasm.Instance, l lang.Language, src []by
 	}
 	f := b.finish()
 	f.Partial = partial
+	if err := b.shapes(ctx, inst, tree, f.Symbols); err != nil {
+		return File{}, err
+	}
 	return f, nil
 }
 

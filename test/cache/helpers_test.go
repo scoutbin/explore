@@ -9,6 +9,7 @@ import (
 
 	"github.com/scoutbin/explore/internal/cache"
 	"github.com/scoutbin/explore/internal/lang"
+	"github.com/scoutbin/explore/internal/shape"
 	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/walk"
 )
@@ -40,6 +41,8 @@ func sample() symbols.File {
 	return symbols.File{
 		Symbols: []symbols.Symbol{
 			{Kind: symbols.Class, Name: "Store", Signature: "struct", Spaced: true, Exported: true, Doc: "Store keeps sessions.", StartLine: 3, EndLine: 9, BodyLine: 3},
+			{Kind: symbols.Method, Name: "Open", Container: "Store", StartLine: 11, EndLine: 16, BodyLine: 11, Shape: shape.Shape{Size: 9, Whole: 1 << 60, Grams: []uint32{3, 70000, 1 << 31}}},
+			{Kind: symbols.Function, Name: "tiny", StartLine: 18, EndLine: 18, Shape: shape.Shape{Size: 2, Whole: 7}},
 			{Kind: symbols.Other, Tag: "macro", Name: "open", Container: "Store", StartLine: 5, EndLine: 5},
 		},
 		References: []symbols.Reference{{Kind: "call", Name: "open", Line: 12}},

@@ -9,6 +9,7 @@ import (
 
 	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/lang/core"
+	"github.com/scoutbin/explore/internal/shape"
 	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/wasm"
 )
@@ -47,6 +48,17 @@ func (e *Engine) Extract(ctx context.Context, l lang.Language, src []byte) (symb
 	}
 	defer pool.Put(ctx, inst)
 	return symbols.Extract(ctx, inst, l, src)
+}
+
+// Snippet parses src as language l and returns its shape, see symbols.Snippet.
+func (e *Engine) Snippet(ctx context.Context, l lang.Language, src []byte) (shape.Shape, bool, error) {
+	pool := e.pool(l)
+	inst, err := pool.Get(ctx)
+	if err != nil {
+		return shape.Shape{}, false, err
+	}
+	defer pool.Put(ctx, inst)
+	return symbols.Snippet(ctx, inst, l, src)
 }
 
 func (e *Engine) pool(l lang.Language) *wasm.Pool {

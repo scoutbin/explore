@@ -13,7 +13,7 @@ import (
 )
 
 // glueVersion is the version of the explore_* entry points the loader expects.
-const glueVersion = 4
+const glueVersion = 5
 
 var (
 	// ErrBroken wraps the first failure of an instance. After a trap, timeout or
@@ -35,21 +35,26 @@ type Instance struct {
 
 	parseTimeout time.Duration // zero means Parse is bounded only by its ctx
 
-	captures    uint32 // reusable output buffer for Captures, in records
-	capturesCap uint32
+	captures buffer // reusable output buffer for Captures
+	nodes    buffer // reusable output buffer for Nodes
 
-	queries map[string]*Query // by source, see CachedQuery
+	queries     map[string]*Query // by source, see CachedQuery
+	symbolNames map[uint32]string // see SymbolName
 }
 
+// buffer is an allocation in the guest that holds records, which a host call
+// fills.
+type buffer struct{ ptr, cap uint32 }
+
 type glue struct {
-	version, cancelWord, abiMin, abiMax, languageABI api.Function
-	alloc, free, tableGrow                           api.Function
-	parse, hasError, treeDelete                      api.Function
-	queryNew, queryDelete, queryRun                  api.Function
-	queryCaptureCount, queryCaptureName              api.Function
-	queryPatternCount, queryPatternStart             api.Function
-	queryPredicateSteps                              api.Function
-	queryStringCount, queryString                    api.Function
+	version, cancelWord, abiMin, abiMax, languageABI   api.Function
+	alloc, free, tableGrow                             api.Function
+	parse, hasError, treeNodes, symbolName, treeDelete api.Function
+	queryNew, queryDelete, queryRun                    api.Function
+	queryCaptureCount, queryCaptureName                api.Function
+	queryPatternCount, queryPatternStart               api.Function
+	queryPredicateSteps                                api.Function
+	queryStringCount, queryString                      api.Function
 }
 
 // Point is a row and a column counted in bytes.
@@ -66,9 +71,19 @@ type Capture struct {
 	End       Point
 }
 
+// Node is one node of a tree, in the pre-order of a walk. Depth is 0 for the root.
+type Node struct {
+	Symbol     uint32 // see SymbolName
+	Named      bool
+	Depth      uint32
+	Start, End uint32 // bytes
+}
+
 const (
 	captureWords = 9 // uint32 fields of one record written by explore_query_run
 	captureBytes = captureWords * 4
+	nodeWords    = 5 // uint32 fields of one record written by explore_tree_nodes
+	nodeBytes    = nodeWords * 4
 	initialCaps  = 256
 )
 
@@ -149,7 +164,7 @@ func (i *Instance) bind(ctx context.Context, mod api.Module) error {
 	i.fn = glue{
 		version: lookup("explore_glue_version"), cancelWord: lookup("explore_cancel_word"), abiMin: lookup("explore_abi_min"), abiMax: lookup("explore_abi_max"),
 		languageABI: lookup("explore_language_abi"), tableGrow: lookup("explore_table_grow"), alloc: lookup("explore_alloc"), free: lookup("explore_free"),
-		parse: lookup("explore_parse"), hasError: lookup("explore_tree_has_error"), treeDelete: lookup("explore_tree_delete"),
+		parse: lookup("explore_parse"), hasError: lookup("explore_tree_has_error"), treeNodes: lookup("explore_tree_nodes"), symbolName: lookup("explore_symbol_name"), treeDelete: lookup("explore_tree_delete"),
 		queryNew: lookup("explore_query_new"), queryDelete: lookup("explore_query_delete"), queryRun: lookup("explore_query_run"),
 		queryCaptureCount: lookup("explore_query_capture_count"), queryCaptureName: lookup("explore_query_capture_name"),
 		queryPatternCount: lookup("explore_query_pattern_count"), queryPatternStart: lookup("explore_query_pattern_start"),
@@ -396,63 +411,128 @@ func (i *Instance) Captures(ctx context.Context, t *Tree, q *Query) ([]Capture, 
 	if t.inst != i || q.inst != i {
 		return nil, errors.New("tree or query belongs to another instance")
 	}
+	raw, err := i.fill(ctx, &i.captures, captureBytes, initialCaps, func(out buffer) (uint64, error) {
+		return i.callInterruptible(ctx, i.fn.queryRun, uint64(t.ptr), uint64(q.ptr), uint64(out.ptr), uint64(out.cap))
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Capture, len(raw)/captureBytes)
+	for k := range out {
+		w := raw[k*captureBytes:]
+		f := func(j int) uint32 { return binary.LittleEndian.Uint32(w[j*4:]) }
+		out[k] = Capture{
+			Match: f(0), Pattern: f(1), Index: f(2), StartByte: f(3), EndByte: f(4),
+			Start: Point{f(5), f(6)}, End: Point{f(7), f(8)},
+		}
+	}
+	return q.filter(out, t.src), nil
+}
+
+// Nodes returns every node of the tree in pre-order, anonymous nodes included.
+func (i *Instance) Nodes(ctx context.Context, t *Tree) ([]Node, error) {
+	if t.inst != i {
+		return nil, errors.New("tree belongs to another instance")
+	}
+	raw, err := i.fill(ctx, &i.nodes, nodeBytes, initialCaps, func(out buffer) (uint64, error) {
+		return i.callInterruptible(ctx, i.fn.treeNodes, uint64(t.ptr), uint64(out.ptr), uint64(out.cap))
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Node, len(raw)/nodeBytes)
+	for k := range out {
+		w := raw[k*nodeBytes:]
+		f := func(j int) uint32 { return binary.LittleEndian.Uint32(w[j*4:]) }
+		out[k] = Node{Symbol: f(0), Named: f(1) != 0, Depth: f(2), Start: f(3), End: f(4)}
+	}
+	return out, nil
+}
+
+// SymbolName is the name of a node type of the loaded grammar: the kind of a
+// named node, the text of an anonymous one.
+func (i *Instance) SymbolName(ctx context.Context, symbol uint32) (string, error) {
+	if name, ok := i.symbolNames[symbol]; ok {
+		return name, nil
+	}
+	ptr, err := i.call(ctx, i.fn.alloc, 4, 4)
+	if err != nil {
+		return "", err
+	}
+	if ptr == 0 {
+		return "", i.fail(errors.New("out of memory"))
+	}
+	text, err := i.call(ctx, i.fn.symbolName, uint64(i.lang), uint64(symbol), ptr)
+	if err != nil {
+		return "", err
+	}
+	length, err := i.read(uint32(ptr), 4)
+	if err != nil {
+		return "", err
+	}
+	raw, err := i.read(uint32(text), binary.LittleEndian.Uint32(length))
+	if err != nil {
+		return "", err
+	}
+	name := string(raw)
+	if err := i.free(ctx, uint32(ptr)); err != nil {
+		return "", err
+	}
+	if i.symbolNames == nil {
+		i.symbolNames = map[uint32]string{}
+	}
+	i.symbolNames[symbol] = name
+	return name, nil
+}
+
+// fill runs a host call that writes records of size bytes into buf and returns
+// how many it wrote, or minus how many it needs when buf is too small. It
+// grows buf and runs the call again as needed, and returns the bytes written.
+func (i *Instance) fill(ctx context.Context, buf *buffer, size, initial uint32, run func(buffer) (uint64, error)) ([]byte, error) {
 	for {
-		if i.capturesCap == 0 {
-			if err := i.growCaptures(ctx, initialCaps); err != nil {
+		if buf.cap == 0 {
+			if err := i.grow(ctx, buf, initial, size); err != nil {
 				return nil, err
 			}
 		}
-		r, err := i.callInterruptible(ctx, i.fn.queryRun, uint64(t.ptr), uint64(q.ptr), uint64(i.captures), uint64(i.capturesCap))
+		r, err := run(*buf)
 		if err != nil {
 			return nil, err
 		}
 		n := int32(r)
 		switch {
 		case n == math.MinInt32+1:
-			return nil, i.fail(errors.New("query cancelled"))
+			return nil, i.fail(errors.New("run cancelled"))
 		case n == math.MinInt32:
-			return nil, i.fail(errors.New("query cursor allocation failed"))
+			return nil, i.fail(errors.New("cursor allocation failed"))
 		case n < 0:
-			if err := i.growCaptures(ctx, uint32(-n)); err != nil {
+			if err := i.grow(ctx, buf, uint32(-n), size); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		raw, err := i.read(i.captures, uint32(n)*captureBytes)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]Capture, n)
-		for k := range out {
-			w := raw[k*captureBytes:]
-			f := func(j int) uint32 { return binary.LittleEndian.Uint32(w[j*4:]) }
-			out[k] = Capture{
-				Match: f(0), Pattern: f(1), Index: f(2), StartByte: f(3), EndByte: f(4),
-				Start: Point{f(5), f(6)}, End: Point{f(7), f(8)},
-			}
-		}
-		return q.filter(out, t.src), nil
+		return i.read(buf.ptr, uint32(n)*size)
 	}
 }
 
-func (i *Instance) growCaptures(ctx context.Context, records uint32) error {
-	if i.capturesCap != 0 {
-		if err := i.free(ctx, i.captures); err != nil {
+func (i *Instance) grow(ctx context.Context, buf *buffer, records, size uint32) error {
+	if buf.cap != 0 {
+		if err := i.free(ctx, buf.ptr); err != nil {
 			return err
 		}
-		i.capturesCap = 0
+		buf.cap = 0
 	}
-	if uint64(records)*captureBytes >= math.MaxUint32 {
-		return i.fail(errors.New("too many captures"))
+	if uint64(records)*uint64(size) >= math.MaxUint32 {
+		return i.fail(errors.New("too many records"))
 	}
-	ptr, err := i.call(ctx, i.fn.alloc, uint64(records)*captureBytes, 4)
+	ptr, err := i.call(ctx, i.fn.alloc, uint64(records)*uint64(size), 4)
 	if err != nil {
 		return err
 	}
 	if ptr == 0 {
 		return i.fail(errors.New("out of memory"))
 	}
-	i.captures, i.capturesCap = uint32(ptr), records
+	*buf = buffer{uint32(ptr), records}
 	return nil
 }
 

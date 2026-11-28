@@ -15,6 +15,7 @@ import (
 
 	"github.com/scoutbin/explore/internal/cache"
 	"github.com/scoutbin/explore/internal/lang"
+	"github.com/scoutbin/explore/internal/shape"
 	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/walk"
 )
@@ -210,6 +211,44 @@ func uvarints(vals ...uint64) []byte {
 		b = binary.AppendUvarint(b, v)
 	}
 	return b
+}
+
+func TestCorruptShapeIsAMiss(t *testing.T) {
+	zeros := make([]byte, 8)
+	entry := func(parts ...[]byte) []byte {
+		payload := append([]byte{0}, uvarints(1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0)...)
+		for _, b := range parts {
+			payload = append(payload, b...)
+		}
+		return seal("exs3", append(payload, uvarints(0, 0)...))
+	}
+	gram := func(g uint32) []byte { return binary.LittleEndian.AppendUint32(nil, g) }
+	testcases := []struct {
+		name   string
+		entry  []byte
+		wantOK bool
+	}{
+		{"no shape", entry(uvarints(0)), true},
+		{"ascending grams", entry(uvarints(5), zeros, uvarints(2), gram(1), gram(2)), true},
+		{"descending grams", entry(uvarints(5), zeros, uvarints(2), gram(2), gram(1)), false},
+		{"repeated gram", entry(uvarints(5), zeros, uvarints(2), gram(2), gram(2)), false},
+		{"more grams than a body keeps", entry(uvarints(5), zeros, uvarints(shape.MaxGrams+1)), false},
+		{"grams cut short", entry(uvarints(5), zeros, uvarints(2), gram(1)), false},
+		{"whole cut short", entry(uvarints(5), zeros[:3]), false},
+		{"size past int32", entry(uvarints(1 << 40)), false},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			c := open(t, dir, build)
+			d := cache.Sum([]byte("content"))
+			c.Put(goLang(t), d, sample())
+			write(t, entries(t, dir)[0], tc.entry)
+			if _, ok := c.Get(goLang(t), d); ok != tc.wantOK {
+				t.Fatalf("served = %v, want %v", ok, tc.wantOK)
+			}
+		})
+	}
 }
 
 func TestCorruptEntryIsAMiss(t *testing.T) {

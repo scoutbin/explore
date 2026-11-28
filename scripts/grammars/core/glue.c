@@ -6,7 +6,7 @@
 #include <string.h>
 #include <tree_sitter/api.h>
 
-#define GLUE_VERSION 4
+#define GLUE_VERSION 5
 #define EXPORT(name) __attribute__((export_name(#name)))
 
 // One record per capture, laid out as nine little-endian u32 values.
@@ -22,6 +22,15 @@ typedef struct {
   uint32_t end_row;
   uint32_t end_col;
 } CaptureRecord;
+
+// One record per node of a tree walk, laid out as five little-endian u32 values.
+typedef struct {
+  uint32_t symbol;
+  uint32_t named;
+  uint32_t depth;
+  uint32_t start_byte;
+  uint32_t end_byte;
+} NodeRecord;
 
 // The host sets this word to stop a parse or a query run that is in progress. Both
 // check it through tree-sitter's progress callbacks, so the module needs no imports.
@@ -104,6 +113,49 @@ TSTree *explore_parse(const TSLanguage *lang, const char *src, uint32_t len) {
 
 EXPORT(explore_tree_has_error) int32_t explore_tree_has_error(const TSTree *tree) {
   return ts_node_has_error(ts_tree_root_node(tree));
+}
+
+// Writes every node of the tree in pre-order as NodeRecords, anonymous nodes included.
+// Returns the number of records, or minus the number needed when out_cap (counted in
+// records) is too small. The caller retries with a larger buffer.
+// Returns INT32_MIN + 1 when the walk was cancelled.
+EXPORT(explore_tree_nodes)
+int32_t explore_tree_nodes(const TSTree *tree, NodeRecord *out, uint32_t out_cap) {
+  TSTreeCursor cur = ts_tree_cursor_new(ts_tree_root_node(tree));
+  uint32_t count = 0, depth = 0;
+  for (;;) {
+    if (cancel_requested) {
+      ts_tree_cursor_delete(&cur);
+      return INT32_MIN + 1;
+    }
+    if (count < out_cap) {
+      TSNode node = ts_tree_cursor_current_node(&cur);
+      out[count] = (NodeRecord){
+          ts_node_symbol(node), ts_node_is_named(node), depth,
+          ts_node_start_byte(node), ts_node_end_byte(node)};
+    }
+    count++;
+    if (ts_tree_cursor_goto_first_child(&cur)) {
+      depth++;
+      continue;
+    }
+    while (!ts_tree_cursor_goto_next_sibling(&cur)) {
+      if (!ts_tree_cursor_goto_parent(&cur)) {
+        ts_tree_cursor_delete(&cur);
+        return count <= out_cap ? (int32_t)count : -(int32_t)count;
+      }
+      depth--;
+    }
+  }
+}
+
+// The name of a node type: the kind of a named node, the text of an anonymous one.
+// It is not NUL-terminated; its length is written to len.
+EXPORT(explore_symbol_name)
+const char *explore_symbol_name(const TSLanguage *lang, uint32_t symbol, uint32_t *len) {
+  const char *name = ts_language_symbol_name(lang, (TSSymbol)symbol);
+  *len = name ? (uint32_t)strlen(name) : 0;
+  return name;
 }
 
 EXPORT(explore_tree_delete) void explore_tree_delete(TSTree *tree) { ts_tree_delete(tree); }
