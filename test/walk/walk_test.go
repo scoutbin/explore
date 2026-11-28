@@ -1,6 +1,7 @@
 package walk_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -460,5 +461,65 @@ func TestDeterministic(t *testing.T) {
 		if !slices.Equal(paths(first.Files), paths(again.Files)) {
 			t.Fatalf("order changed:\n%q\n%q", paths(first.Files), paths(again.Files))
 		}
+	}
+}
+
+// The file cap and the skip counts follow the order of the walk, however the
+// files are shared between workers.
+func TestInspectionFollowsWalkOrder(t *testing.T) {
+	const dirs, perDir = 10, 40
+	files := map[string]string{}
+	var order []string
+	kind := map[string]string{}
+	for d := range dirs {
+		for f := range perDir {
+			p := fmt.Sprintf("d%d/f%02d.txt", d, f)
+			order = append(order, p)
+			switch f % 10 {
+			case 0:
+				files[p], kind[p] = "\xff\xfeh\x00i\x00", "encoding"
+			case 1:
+				files[p], kind[p] = "a\x00b", "binary"
+			default:
+				files[p], kind[p] = "text\n", "text"
+			}
+		}
+	}
+	testcases := []struct {
+		name string
+		max  int
+	}{
+		{name: "everything", max: 0},
+		{name: "cap inside a directory", max: 90},
+		{name: "cap on a directory boundary", max: 2 * perDir},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, _, err := run(t, fixture{files: files}, walk.Options{MaxFiles: tc.max})
+			if err != nil {
+				t.Fatal(err)
+			}
+			walked := order
+			if tc.max != 0 {
+				walked = order[:tc.max]
+			}
+			var want []string
+			encoding := 0
+			for _, p := range walked {
+				switch f := p[len(p)-6 : len(p)-4]; f[1] {
+				case '0':
+					encoding++
+				case '1':
+				default:
+					want = append(want, p)
+				}
+			}
+			if !slices.Equal(paths(res.Files), want) {
+				t.Errorf("files\n got  %q\n want %q", paths(res.Files), want)
+			}
+			if res.Coverage.Skipped != (walk.Skipped{Encoding: encoding}) || res.Coverage.Truncated != (tc.max != 0 && tc.max < len(order)) {
+				t.Errorf("coverage %+v, want %d skipped for encoding", res.Coverage, encoding)
+			}
+		})
 	}
 }

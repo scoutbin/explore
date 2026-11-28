@@ -6,7 +6,6 @@ package walk
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"path"
 	"path/filepath"
@@ -15,9 +14,7 @@ import (
 
 	"github.com/scoutbin/explore/internal/hidden"
 	"github.com/scoutbin/explore/internal/ignore"
-	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/root"
-	"github.com/scoutbin/explore/internal/text"
 )
 
 // MaxFiles is the number of files after which a walk stops.
@@ -118,9 +115,13 @@ func Walk(r root.Root, fsys FS, o Options) (Result, error) {
 			break
 		}
 	}
-	slices.SortFunc(w.files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	w.cov.Scanned = len(w.files)
-	return Result{Files: w.files, Coverage: w.cov}, nil
+	files, err := w.inspect()
+	if err != nil {
+		return Result{}, err
+	}
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	w.cov.Scanned = len(files)
+	return Result{Files: files, Coverage: w.cov}, nil
 }
 
 type hideState struct {
@@ -136,7 +137,7 @@ type walker struct {
 	memo             map[string]hideState
 	seen             map[string]bool
 	count            int
-	files            []File
+	queue            []candidate
 	cov              Coverage
 }
 
@@ -353,10 +354,10 @@ func (w *walker) selected(rel string) bool {
 	return w.exclude == nil || !w.exclude.Ignored(rel, false)
 }
 
-// file adds the file at rel, whose content is at target, or counts why it
-// cannot be searched. A file named by the scope still goes through the filters.
-// info is nil for a file that has not been stat'ed: it is taken from the open
-// file, which saves a lookup, unless the name says the file is never read.
+// file queues the file at rel, whose content is at target, for inspection. A
+// file named by the scope still goes through the filters. info is nil for a
+// file that has not been stat'ed: it is taken from the open file, which saves a
+// lookup, unless the name says the file is never read.
 func (w *walker) file(rel, target string, info fs.FileInfo, named bool) error {
 	if named && !w.selected(rel) {
 		return nil
@@ -370,81 +371,8 @@ func (w *walker) file(rel, target string, info fs.FileInfo, named bool) error {
 	}
 	w.seen[rel] = true
 	w.count++
-	if info == nil && text.BinaryName(rel) {
-		var err error
-		if info, err = w.fsys.Stat(fsPath(target)); err != nil {
-			return ignoreGone(err)
-		}
-	}
-	if info != nil {
-		switch {
-		case info.Size() > text.MaxSize:
-			w.cov.Skipped.Size++
-			return nil
-		case text.BinaryName(rel):
-			return nil
-		}
-	}
-	info, data, err := w.read(target, info)
-	if err != nil {
-		return ignoreGone(err)
-	}
-	switch {
-	case info == nil:
-		return nil
-	case len(data) > text.MaxSize:
-		w.cov.Skipped.Size++
-		return nil
-	}
-	switch text.Inspect(data) {
-	case text.Binary:
-		return nil
-	case text.Encoding:
-		w.cov.Skipped.Encoding++
-		return nil
-	case text.LongLines:
-		w.cov.Skipped.LongLines++
-		return nil
-	}
-	f := File{Path: rel, Size: info.Size(), ModTime: info.ModTime().UnixNano()}
-	f.Inode, f.Ctime = fileID(info)
-	if l, ok := lang.Detect(path.Base(rel), data[:min(len(data), 256)]); ok {
-		f.Lang = l.ID
-	}
-	w.files = append(w.files, f)
+	w.queue = append(w.queue, candidate{rel: rel, target: target, info: info})
 	return nil
-}
-
-// read returns the stat and the start of the file at target, at most MaxSize
-// plus one byte. A nil stat means the file is not a regular file or is too big
-// to read, which Skipped counts. A known info is returned as given.
-func (w *walker) read(target string, info fs.FileInfo) (fs.FileInfo, []byte, error) {
-	f, err := w.fsys.Open(fsPath(target))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer f.Close()
-	if info == nil {
-		if info, err = f.Stat(); err != nil {
-			return nil, nil, err
-		}
-		switch {
-		case !info.Mode().IsRegular():
-			return nil, nil, nil
-		case info.Size() > text.MaxSize:
-			w.cov.Skipped.Size++
-			return nil, nil, nil
-		}
-	}
-	data, err := io.ReadAll(io.LimitReader(f, text.MaxSize+1))
-	return info, data, err
-}
-
-func ignoreGone(err error) error {
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
 }
 
 // countOnce counts a path left out, once even when several scope paths reach it.
