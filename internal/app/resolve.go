@@ -7,11 +7,11 @@ import (
 	"path"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/scoutbin/explore/internal/engine"
 	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/output"
+	"github.com/scoutbin/explore/internal/rank"
 	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
@@ -182,7 +182,7 @@ func (r *resolver) resolve(sel selector) (*block, string, error) {
 		b.start, b.end = max(1, first-r.context), min(n, first+r.context)
 		b.also, b.alsoMore = capAlso(hits)
 	case selSymbol:
-		container, name := splitMember(sel.name)
+		container, name := symbols.SplitMember(sel.name)
 		var defs []definition
 		for i := range src.syms {
 			if matches(&src.syms[i], container, name) {
@@ -207,14 +207,6 @@ func capAlso(refs []string) ([]string, int) {
 	return refs[:maxAlso], len(refs) - maxAlso
 }
 
-// splitMember reads Type.member as a container and a name.
-func splitMember(s string) (container, name string) {
-	if i := strings.LastIndex(s, "."); i > 0 && i < len(s)-1 {
-		return s[:i], s[i+1:]
-	}
-	return "", s
-}
-
 func matches(s *symbols.Symbol, container, name string) bool {
 	return s.Name == name && (container == "" || s.Container == container)
 }
@@ -224,42 +216,11 @@ type definition struct {
 	sym *symbols.Symbol
 }
 
-// rank orders definitions best first: code before tests, exported before not,
-// by kind, then the shallower and earlier path.
-func rank(a, b definition) int {
-	return cmp.Or(
-		cmp.Compare(boolInt(isTestPath(a.src.path)), boolInt(isTestPath(b.src.path))),
-		cmp.Compare(boolInt(!a.sym.Exported), boolInt(!b.sym.Exported)),
-		cmp.Compare(a.sym.Kind, b.sym.Kind),
-		cmp.Compare(strings.Count(a.src.path, "/"), strings.Count(b.src.path, "/")),
-		strings.Compare(a.src.path, b.src.path),
-		cmp.Compare(a.sym.StartLine, b.sym.StartLine),
-	)
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func isTestPath(p string) bool {
-	for _, seg := range strings.Split(path.Dir(p), "/") {
-		switch seg {
-		case "test", "tests", "__tests__", "spec", "specs":
-			return true
-		}
-	}
-	stem := strings.TrimSuffix(path.Base(p), path.Ext(p))
-	return strings.HasSuffix(stem, "_test") || strings.HasPrefix(stem, "test_") ||
-		strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") ||
-		strings.HasSuffix(stem, "Test") || strings.HasSuffix(stem, "Tests")
-}
-
 // symbolBlock shows the best of defs and lists the others.
 func (r *resolver) symbolBlock(sel selector, defs []definition) *block {
-	slices.SortStableFunc(defs, rank)
+	slices.SortStableFunc(defs, func(a, b definition) int {
+		return rank.Best(rank.Site{Path: a.src.path, Symbol: a.sym}, rank.Site{Path: b.src.path, Symbol: b.sym})
+	})
 	best := defs[0]
 	b := &block{sel: sel, src: best.src, start: best.sym.StartLine, end: best.sym.EndLine, sym: best.sym}
 	var others []string
@@ -277,7 +238,7 @@ func (r *resolver) byName(sel selector) (*block, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	container, name := splitMember(sel.name)
+	container, name := symbols.SplitMember(sel.name)
 	var defs []definition
 	for _, f := range res.Files {
 		if f.Lang == "" {

@@ -381,3 +381,12 @@ func cut(s string, n int) string {
 	}
 	return s[:n]
 }
+
+// SplitMember reads Type.member as a container and a name. Anything else is a
+// name alone.
+func SplitMember(s string) (container, name string) {
+	if i := strings.LastIndex(s, "."); i > 0 && i < len(s)-1 {
+		return s[:i], s[i+1:]
+	}
+	return "", s
+}
