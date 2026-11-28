@@ -104,11 +104,27 @@ func (a *app) finish(c *cli.Context, err error) error {
 	default:
 		f = &failure{code: output.CodeInternal, msg: err.Error()}
 	}
+	a.report(f, c.Bool("json"))
+	return &cli.ExitError{Code: 2}
+}
+
+// report writes a failure to stderr as one line, and to stdout as the error
+// document with json.
+func (a *app) report(f *failure, json bool) {
 	fmt.Fprintf(a.env.Stderr, "error: %s\n", text.Escape(f.msg))
-	if c.Bool("json") {
+	if json {
 		a.env.Stdout.Write(output.ErrorDocument(f.code, f.msg))
 	}
-	return &cli.ExitError{Code: 2}
+}
+
+// OnUsageError returns the handler for Env.OnUsageError, which reports
+// command line errors that arise before a command runs like any other usage
+// error of explore.
+func OnUsageError(env spine.Env) func(*cli.UsageError, bool) {
+	a := &app{env: env}
+	return func(err *cli.UsageError, json bool) {
+		a.report(&failure{code: output.CodeUsage, msg: err.Msg}, json)
+	}
 }
 
 // note writes an advisory line to stderr.

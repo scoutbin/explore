@@ -13,5 +13,6 @@ var manifest []byte
 
 func main() {
 	env := spine.OSEnv()
+	env.OnUsageError = app.OnUsageError(env)
 	os.Exit(spine.Run(spine.MustLoad(manifest), env, os.Args[1:], app.Commands(env, app.OSDeps())...))
 }
