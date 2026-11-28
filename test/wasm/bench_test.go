@@ -10,6 +10,7 @@ import (
 	"github.com/scoutbin/explore/internal/lang/bash"
 	"github.com/scoutbin/explore/internal/lang/core"
 	"github.com/scoutbin/explore/internal/lang/golang"
+	"github.com/scoutbin/explore/internal/lang/java"
 	"github.com/scoutbin/explore/internal/lang/javascript"
 	"github.com/scoutbin/explore/internal/lang/python"
 	"github.com/scoutbin/explore/internal/lang/rust"
@@ -289,7 +290,7 @@ func errJoin(errs ...error) error {
 
 // BenchmarkGunzip is the time to unpack the core and the shipped grammars.
 func BenchmarkGunzip(b *testing.B) {
-	archives := [][]byte{core.Wasm, golang.Wasm, python.Wasm, bash.Wasm, typescript.Wasm, javascript.Wasm, rust.Wasm}
+	archives := [][]byte{core.Wasm, golang.Wasm, python.Wasm, bash.Wasm, typescript.Wasm, javascript.Wasm, rust.Wasm, java.Wasm}
 	var compressed, raw int
 	for _, a := range archives {
 		compressed += len(a)
