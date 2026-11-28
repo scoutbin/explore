@@ -1,0 +1,30 @@
+partial: false
+
+symbols:
+10-10 constant MAX exported=true body=- sig="=8" doc="MAX caps the retries."
+11-11 constant NAME exported=true body=- sig="=sample" doc=""
+12-12 variable FLAG exported=true body=- sig="=1" doc=""
+13-13 variable PATH exported=true body=- sig="=\"$PATH:/opt/bin\"" doc=""
+14-14 variable counter exported=true body=- sig="=0" doc=""
+15-15 variable local_dir exported=true body=- sig="=$(pwd)" doc=""
+18-20 function log exported=true body=18 sig="()" doc="log prints a line with a prefix."
+22-27 function build exported=true body=22 sig="" doc=""
+30-32 function clean exported=true body=30 sig="()" doc="clean removes the artifacts."
+34-38 function deploy exported=true body=34 sig="()" doc=""
+
+imports:
+5 ./lib/common.sh
+6 $ROOT/env.sh
+7 lib/extra.sh
+
+refs:
+3 call set
+15 call pwd
+19 call echo
+23 call log
+24 call make
+24 call tee
+31 call rmdir
+35 call build
+36 call helper
+41 call deploy
