@@ -1,0 +1,440 @@
+package wasm
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"math"
+
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+)
+
+// glueVersion is the version of the explore_* entry points the loader expects.
+const glueVersion = 3
+
+var (
+	// ErrBroken wraps the first failure of an instance. After a trap, timeout or
+	// memory-cap failure the instance state is unknown, so every later call fails
+	// and the caller must discard it.
+	ErrBroken = errors.New("wasm instance is broken")
+	errClosed = fmt.Errorf("%w: closed", ErrBroken)
+)
+
+// Instance is one core with one grammar loaded. It is not safe for concurrent use.
+type Instance struct {
+	mods     []api.Module // in creation order, closed in reverse
+	compiled []wazero.CompiledModule
+	mem      api.Memory
+	fn       glue
+	lang     uint32
+	cancel   uint32 // address of the word that stops a running parse or query
+	broken   error
+
+	captures    uint32 // reusable output buffer for Captures, in records
+	capturesCap uint32
+}
+
+type glue struct {
+	version, cancelWord, abiMin, abiMax, languageABI api.Function
+	alloc, free, tableGrow                           api.Function
+	parse, hasError, treeDelete                      api.Function
+	queryNew, queryDelete, queryRun                  api.Function
+	queryCaptureCount, queryCaptureName              api.Function
+}
+
+// Point is a row and a column counted in bytes.
+type Point struct{ Row, Col uint32 }
+
+// Capture is one captured node of one query match.
+type Capture struct {
+	Match     uint32 // sequential index of the match within the run
+	Pattern   uint32
+	Index     uint32 // capture index, see Query.CaptureName
+	StartByte uint32
+	EndByte   uint32
+	Start     Point
+	End       Point
+}
+
+const (
+	captureWords = 9 // uint32 fields of one record written by explore_query_run
+	captureBytes = captureWords * 4
+	initialCaps  = 256
+)
+
+// QueryErrorType is the tree-sitter query error code.
+type QueryErrorType uint32
+
+var queryErrorNames = [...]string{"none", "syntax", "node type", "field", "capture", "structure", "language"}
+
+func (t QueryErrorType) String() string {
+	if int(t) < len(queryErrorNames) {
+		return queryErrorNames[t]
+	}
+	return fmt.Sprintf("error %d", uint32(t))
+}
+
+// QueryError reports where and why a query failed to compile.
+type QueryError struct {
+	Offset uint32
+	Type   QueryErrorType
+}
+
+func (e *QueryError) Error() string {
+	return fmt.Sprintf("query %s error at byte %d", e.Type, e.Offset)
+}
+
+type Tree struct {
+	inst *Instance
+	ptr  uint32
+}
+
+type Query struct {
+	inst  *Instance
+	ptr   uint32
+	names []string
+}
+
+// CaptureName returns the name of the capture with the given index.
+func (q *Query) CaptureName(index uint32) string { return q.names[index] }
+
+// newInstance instantiates the core and runs its initializer.
+func newInstance(ctx context.Context, rt *Runtime, compiled wazero.CompiledModule) (*Instance, error) {
+	mod, err := rt.rt.InstantiateModule(ctx, compiled, wazero.NewModuleConfig().WithName("").WithStartFunctions())
+	if err != nil {
+		return nil, fmt.Errorf("instantiate core: %w", err)
+	}
+	i := &Instance{mods: []api.Module{mod}, mem: mod.Memory()}
+	if err := i.bind(ctx, mod); err != nil {
+		return nil, errors.Join(err, i.Close(ctx))
+	}
+	return i, nil
+}
+
+func (i *Instance) bind(ctx context.Context, mod api.Module) error {
+	if i.mem == nil {
+		return errors.New("core exports no memory")
+	}
+	var missing []string
+	lookup := func(name string) api.Function {
+		f := mod.ExportedFunction(name)
+		if f == nil {
+			missing = append(missing, name)
+		}
+		return f
+	}
+	initialize := lookup("_initialize")
+	i.fn = glue{
+		version: lookup("explore_glue_version"), cancelWord: lookup("explore_cancel_word"), abiMin: lookup("explore_abi_min"), abiMax: lookup("explore_abi_max"),
+		languageABI: lookup("explore_language_abi"), tableGrow: lookup("explore_table_grow"), alloc: lookup("explore_alloc"), free: lookup("explore_free"),
+		parse: lookup("explore_parse"), hasError: lookup("explore_tree_has_error"), treeDelete: lookup("explore_tree_delete"),
+		queryNew: lookup("explore_query_new"), queryDelete: lookup("explore_query_delete"), queryRun: lookup("explore_query_run"),
+		queryCaptureCount: lookup("explore_query_capture_count"), queryCaptureName: lookup("explore_query_capture_name"),
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("core lacks exports %v", missing)
+	}
+	if _, err := i.call(ctx, initialize); err != nil {
+		return err
+	}
+	v, err := i.call(ctx, i.fn.version)
+	if err != nil {
+		return err
+	}
+	if v != glueVersion {
+		return fmt.Errorf("core glue version %d, loader expects %d", v, glueVersion)
+	}
+	addr, err := i.call(ctx, i.fn.cancelWord)
+	if err != nil {
+		return err
+	}
+	i.cancel = uint32(addr)
+	return nil
+}
+
+// setLanguage stores the grammar returned by its tree_sitter_<lang> function and
+// checks that the core can load it.
+func (i *Instance) setLanguage(ctx context.Context, name string, constructor api.Function) error {
+	if constructor == nil {
+		return fmt.Errorf("grammar module does not export %s", name)
+	}
+	ptr, err := i.call(ctx, constructor)
+	if err != nil {
+		return err
+	}
+	if ptr == 0 {
+		return fmt.Errorf("%s returned no language", name)
+	}
+	abi, err := i.call(ctx, i.fn.languageABI, ptr)
+	if err != nil {
+		return err
+	}
+	lo, err := i.call(ctx, i.fn.abiMin)
+	if err != nil {
+		return err
+	}
+	hi, err := i.call(ctx, i.fn.abiMax)
+	if err != nil {
+		return err
+	}
+	if int32(abi) < int32(lo) || int32(abi) > int32(hi) {
+		return fmt.Errorf("grammar ABI version %d is outside the supported range %d-%d", int32(abi), int32(lo), int32(hi))
+	}
+	i.lang = uint32(ptr)
+	return nil
+}
+
+// call runs f and returns its first result. Any failure breaks the instance.
+func (i *Instance) call(ctx context.Context, f api.Function, args ...uint64) (uint64, error) {
+	if i.broken != nil {
+		return 0, i.broken
+	}
+	res, err := f.Call(ctx, args...)
+	if err != nil {
+		return 0, i.fail(err)
+	}
+	if len(res) == 0 {
+		return 0, nil
+	}
+	return res[0], nil
+}
+
+// callInterruptible is call for guest code that can run long. When ctx ends, it sets the
+// cancel word the guest polls, and the instance breaks. The runtime itself does not watch
+// ctx: that makes every compiled loop and call slower by a factor of 3 to 4.
+func (i *Instance) callInterruptible(ctx context.Context, f api.Function, args ...uint64) (uint64, error) {
+	if ctx.Done() == nil {
+		return i.call(ctx, f, args...)
+	}
+	if i.broken != nil {
+		return 0, i.broken
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, i.fail(err)
+	}
+	stop := context.AfterFunc(ctx, func() { i.mem.WriteUint32Le(i.cancel, 1) })
+	res, err := i.call(ctx, f, args...)
+	if !stop() && err == nil {
+		err = i.fail(ctx.Err())
+	}
+	return res, err
+}
+
+func (i *Instance) fail(err error) error {
+	i.broken = fmt.Errorf("%w: %w", ErrBroken, err)
+	return i.broken
+}
+
+// put copies b to a new allocation, with room for extra bytes in front of it.
+// It returns the start of the allocation.
+func (i *Instance) put(ctx context.Context, b []byte, extra uint32) (uint32, error) {
+	if uint64(len(b))+uint64(extra) >= math.MaxUint32 {
+		return 0, i.fail(errors.New("input too large"))
+	}
+	ptr, err := i.call(ctx, i.fn.alloc, uint64(max(uint32(len(b))+extra, 1)), 8)
+	if err != nil {
+		return 0, err
+	}
+	if ptr == 0 {
+		return 0, i.fail(errors.New("out of memory"))
+	}
+	if !i.mem.Write(uint32(ptr)+extra, b) {
+		return 0, i.fail(errors.New("allocation outside memory"))
+	}
+	return uint32(ptr), nil
+}
+
+func (i *Instance) free(ctx context.Context, ptr uint32) error {
+	_, err := i.call(ctx, i.fn.free, uint64(ptr))
+	return err
+}
+
+func (i *Instance) read(ptr, n uint32) ([]byte, error) {
+	b, ok := i.mem.Read(ptr, n)
+	if !ok {
+		return nil, i.fail(errors.New("read outside memory"))
+	}
+	return b, nil
+}
+
+// Parse parses src and returns the syntax tree. Close it when done.
+func (i *Instance) Parse(ctx context.Context, src []byte) (*Tree, error) {
+	ptr, err := i.put(ctx, src, 0)
+	if err != nil {
+		return nil, err
+	}
+	tree, err := i.callInterruptible(ctx, i.fn.parse, uint64(i.lang), uint64(ptr), uint64(len(src)))
+	if err != nil {
+		return nil, err
+	}
+	if err := i.free(ctx, ptr); err != nil {
+		return nil, err
+	}
+	if tree == 0 {
+		return nil, i.fail(errors.New("parse failed"))
+	}
+	return &Tree{inst: i, ptr: uint32(tree)}, nil
+}
+
+func (i *Instance) HasError(ctx context.Context, t *Tree) (bool, error) {
+	v, err := i.call(ctx, i.fn.hasError, uint64(t.ptr))
+	return v != 0, err
+}
+
+// NewQuery compiles a tags-style query for the loaded grammar. A query the grammar
+// rejects returns a *QueryError and leaves the instance usable.
+func (i *Instance) NewQuery(ctx context.Context, src string) (*Query, error) {
+	// The first 8 bytes of the allocation receive the error offset and type.
+	ptr, err := i.put(ctx, []byte(src), 8)
+	if err != nil {
+		return nil, err
+	}
+	q, err := i.call(ctx, i.fn.queryNew, uint64(i.lang), uint64(ptr+8), uint64(len(src)), uint64(ptr), uint64(ptr+4))
+	if err != nil {
+		return nil, err
+	}
+	if q == 0 {
+		fields, err := i.read(ptr, 8)
+		if err != nil {
+			return nil, err
+		}
+		qerr := &QueryError{Offset: binary.LittleEndian.Uint32(fields), Type: QueryErrorType(binary.LittleEndian.Uint32(fields[4:]))}
+		if err := i.free(ctx, ptr); err != nil {
+			return nil, err
+		}
+		return nil, qerr
+	}
+	query := &Query{inst: i, ptr: uint32(q)}
+	if err := i.loadCaptureNames(ctx, query, ptr); err != nil {
+		return nil, err
+	}
+	return query, i.free(ctx, ptr)
+}
+
+// loadCaptureNames reads the capture names, using the first word at scratch for lengths.
+func (i *Instance) loadCaptureNames(ctx context.Context, q *Query, scratch uint32) error {
+	n, err := i.call(ctx, i.fn.queryCaptureCount, uint64(q.ptr))
+	if err != nil {
+		return err
+	}
+	for id := range uint32(n) {
+		name, err := i.call(ctx, i.fn.queryCaptureName, uint64(q.ptr), uint64(id), uint64(scratch))
+		if err != nil {
+			return err
+		}
+		length, err := i.read(scratch, 4)
+		if err != nil {
+			return err
+		}
+		text, err := i.read(uint32(name), binary.LittleEndian.Uint32(length))
+		if err != nil {
+			return err
+		}
+		q.names = append(q.names, string(text))
+	}
+	return nil
+}
+
+// Captures runs query over tree and returns every capture of every match in
+// match order.
+func (i *Instance) Captures(ctx context.Context, t *Tree, q *Query) ([]Capture, error) {
+	if t.inst != i || q.inst != i {
+		return nil, errors.New("tree or query belongs to another instance")
+	}
+	for {
+		if i.capturesCap == 0 {
+			if err := i.growCaptures(ctx, initialCaps); err != nil {
+				return nil, err
+			}
+		}
+		r, err := i.callInterruptible(ctx, i.fn.queryRun, uint64(t.ptr), uint64(q.ptr), uint64(i.captures), uint64(i.capturesCap))
+		if err != nil {
+			return nil, err
+		}
+		n := int32(r)
+		switch {
+		case n == math.MinInt32+1:
+			return nil, i.fail(errors.New("query cancelled"))
+		case n == math.MinInt32:
+			return nil, i.fail(errors.New("query cursor allocation failed"))
+		case n < 0:
+			if err := i.growCaptures(ctx, uint32(-n)); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		raw, err := i.read(i.captures, uint32(n)*captureBytes)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]Capture, n)
+		for k := range out {
+			w := raw[k*captureBytes:]
+			f := func(j int) uint32 { return binary.LittleEndian.Uint32(w[j*4:]) }
+			out[k] = Capture{
+				Match: f(0), Pattern: f(1), Index: f(2), StartByte: f(3), EndByte: f(4),
+				Start: Point{f(5), f(6)}, End: Point{f(7), f(8)},
+			}
+		}
+		return out, nil
+	}
+}
+
+func (i *Instance) growCaptures(ctx context.Context, records uint32) error {
+	if i.capturesCap != 0 {
+		if err := i.free(ctx, i.captures); err != nil {
+			return err
+		}
+		i.capturesCap = 0
+	}
+	if uint64(records)*captureBytes >= math.MaxUint32 {
+		return i.fail(errors.New("too many captures"))
+	}
+	ptr, err := i.call(ctx, i.fn.alloc, uint64(records)*captureBytes, 4)
+	if err != nil {
+		return err
+	}
+	if ptr == 0 {
+		return i.fail(errors.New("out of memory"))
+	}
+	i.captures, i.capturesCap = uint32(ptr), records
+	return nil
+}
+
+func (t *Tree) Close(ctx context.Context) error {
+	return t.inst.release(ctx, t.inst.fn.treeDelete, &t.ptr)
+}
+
+func (q *Query) Close(ctx context.Context) error {
+	return q.inst.release(ctx, q.inst.fn.queryDelete, &q.ptr)
+}
+
+// release deletes a handle once. A broken instance has nothing left to release.
+func (i *Instance) release(ctx context.Context, f api.Function, ptr *uint32) error {
+	p := *ptr
+	*ptr = 0
+	if p == 0 || i.broken != nil {
+		return nil
+	}
+	_, err := i.call(ctx, f, uint64(p))
+	return err
+}
+
+// MemoryPages returns the size of the linear memory in 64 KiB pages.
+func (i *Instance) MemoryPages() uint32 { return i.mem.Size() >> 16 }
+
+// Close releases the instance. Calls after Close return ErrBroken.
+func (i *Instance) Close(ctx context.Context) error {
+	i.broken = errClosed
+	var errs []error
+	for n := len(i.mods) - 1; n >= 0; n-- {
+		errs = append(errs, i.mods[n].Close(ctx))
+	}
+	for _, c := range i.compiled {
+		errs = append(errs, c.Close(ctx))
+	}
+	i.mods, i.compiled = nil, nil
+	return errors.Join(errs...)
+}
