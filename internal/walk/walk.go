@@ -325,16 +325,16 @@ func (w *walker) entry(rel string, e fs.DirEntry, stack ignore.Stack) error {
 }
 
 func (w *walker) link(rel string, e fs.DirEntry) error {
-	target := rel
-	if e.Type()&fs.ModeSymlink != 0 {
-		var err error
-		if target, err = w.fsys.Resolve(fsPath(rel)); err != nil {
-			return nil
-		}
-		// Whatever the link points at is held to the hide list as well.
-		if h, err := w.isHidden(target, false); err != nil || h {
-			return err
-		}
+	if e.Type()&fs.ModeSymlink == 0 {
+		return w.file(rel, rel, nil, false)
+	}
+	target, err := w.fsys.Resolve(fsPath(rel))
+	if err != nil {
+		return nil
+	}
+	// Whatever the link points at is held to the hide list as well.
+	if h, err := w.isHidden(target, false); err != nil || h {
+		return err
 	}
 	info, err := w.fsys.Stat(fsPath(target))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -355,6 +355,8 @@ func (w *walker) selected(rel string) bool {
 
 // file adds the file at rel, whose content is at target, or counts why it
 // cannot be searched. A file named by the scope still goes through the filters.
+// info is nil for a file that has not been stat'ed: it is taken from the open
+// file, which saves a lookup, unless the name says the file is never read.
 func (w *walker) file(rel, target string, info fs.FileInfo, named bool) error {
 	if named && !w.selected(rel) {
 		return nil
@@ -368,21 +370,29 @@ func (w *walker) file(rel, target string, info fs.FileInfo, named bool) error {
 	}
 	w.seen[rel] = true
 	w.count++
-	switch {
-	case info.Size() > text.MaxSize:
-		w.cov.Skipped.Size++
-		return nil
-	case text.BinaryName(rel):
-		return nil
+	if info == nil && text.BinaryName(rel) {
+		var err error
+		if info, err = w.fsys.Stat(fsPath(target)); err != nil {
+			return ignoreGone(err)
+		}
 	}
-	data, err := w.read(target)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	if info != nil {
+		switch {
+		case info.Size() > text.MaxSize:
+			w.cov.Skipped.Size++
+			return nil
+		case text.BinaryName(rel):
+			return nil
+		}
 	}
+	info, data, err := w.read(target, info)
 	if err != nil {
-		return err
+		return ignoreGone(err)
 	}
-	if len(data) > text.MaxSize {
+	switch {
+	case info == nil:
+		return nil
+	case len(data) > text.MaxSize:
 		w.cov.Skipped.Size++
 		return nil
 	}
@@ -405,13 +415,36 @@ func (w *walker) file(rel, target string, info fs.FileInfo, named bool) error {
 	return nil
 }
 
-func (w *walker) read(target string) ([]byte, error) {
+// read returns the stat and the start of the file at target, at most MaxSize
+// plus one byte. A nil stat means the file is not a regular file or is too big
+// to read, which Skipped counts. A known info is returned as given.
+func (w *walker) read(target string, info fs.FileInfo) (fs.FileInfo, []byte, error) {
 	f, err := w.fsys.Open(fsPath(target))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(io.LimitReader(f, text.MaxSize+1))
+	if info == nil {
+		if info, err = f.Stat(); err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case !info.Mode().IsRegular():
+			return nil, nil, nil
+		case info.Size() > text.MaxSize:
+			w.cov.Skipped.Size++
+			return nil, nil, nil
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(f, text.MaxSize+1))
+	return info, data, err
+}
+
+func ignoreGone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // countOnce counts a path left out, once even when several scope paths reach it.
