@@ -124,7 +124,7 @@ spine adds `--json`, `--no-color` and `-h`.
 
 ### Queries
 
-`find` takes a plain query. Its terms match identifier tokens, case-insensitively: names, paths and content are split at case changes, digits and separators, so `user session` matches `UserSession`, `user_session` and `user-session`. Terms are also stemmed (section 8). A term of three or more letters also matches any token that starts with it, so `spin` finds `spine`; this is a weaker match than the whole token (section 8). A query can narrow results with `kind:`, `lang:` and `path:` filters (`path:` takes a `.gitignore`-style pattern), exclude a term with `-term` and require terms as adjacent tokens in order with quotes. An excluded term matches whole tokens only. In a quoted phrase only the last word may match as the start of a token.
+`find` takes a plain query. Its terms match identifier tokens, case-insensitively: names, paths and content are split at case changes, digits and separators, so `user session` matches `UserSession`, `user_session` and `user-session`. Terms are also stemmed (section 8). A term of three or more letters also matches any token that starts with it, so `spin` finds `spine`; this is a weaker match than the whole token (section 8). A query can narrow results with `kind:`, `lang:` and `path:` filters (`path:` takes a `.gitignore`-style pattern), exclude a term with `-term` and require terms as adjacent tokens in order with quotes. An excluded term matches whole tokens only. In a quoted phrase only the last word may match as the start of a token. A dotted word such as `http.Server` or `net.http.Server` is qualified: its last part matches the name of a definition and the earlier parts match its container or its path, so the package word `http` counts when the file lives under `net/http`. A lowercase word of three or more letters such as `readfile` also matches an identifier whose tokens run together into it: `ReadFile`, `readFile` and `read_file`. A word of five letters or more also matches a name with one typo, and a word of nine or more with two, a swapped pair of letters counting as one (section 8).
 
 `refs` takes one name, or `Type.member`. It has no query syntax; filters come from flags. Without type information, `Type.member` uses a textual rule: it keeps the sites of `member` in files where the token `Type` also appears. It only removes sites, never adds them.
 
@@ -193,7 +193,7 @@ This matches `grep`, so scripts and agents can branch on "found" without parsing
   - `find`, `refs`, `similar` and `outline`: the same command with `--offset` set to the first result left out.
   - `show`: the same command with only the selectors left out. Folded ranges inside an excerpt have their own command on the fold line.
   - `map`: the same command with the `--budget` the full map needs.
-- When nothing is found, stderr suggests up to three close names from the file set, so the agent's next call can be a direct hit.
+- Close names surface as `fuzzy` results (section 8), so the agent's next call can be a direct hit.
 - Every result says how it was found (section 5), so an agent can judge how far to trust it.
 - The README has a short, copyable instruction block for agent prompt files (`AGENTS.md`, `CLAUDE.md`) that tells an agent when to use which command.
 
@@ -517,16 +517,23 @@ Terms are split identifiers, lowercased and stemmed. The stemmer only strips the
 - A definition, path or excerpt that covers the whole query but at least one word only by prefix is in the tier `prefix`, between full coverage and partial coverage. Among paths and excerpts of equal coverage, those with fewer prefix-only words rank first.
 - A match whose every word holds only by prefix ranks below every match that holds a whole token, whatever its kind or tier. Among themselves such matches rank by the rules below.
 
-Document frequencies come from the candidate files of the call (section 10), which keeps the score deterministic for a given root and query. On top of the BM25F score:
+Document frequencies come from the candidate files of the call (section 10), which keeps the score deterministic for a given root and query.
 
-1. Match tier: an exact name match ranks above full term coverage, which ranks above partial coverage.
+A term is covered by the name of a definition, its container or its file path, which is the directories and the file name without its extension. A definition whose name holds at least one term and whose name, container and path together cover every term has full coverage, so `http server` finds `Server` in `net/http/server.go` although `http` is only in the path. A definition that covers every term without its name holding one, or that leaves a term uncovered, has partial coverage. A term also matches a name that runs the words together, as the section on queries says. On top of the BM25F score:
+
+1. Match tier: an exact name match ranks above full term coverage, which ranks above partial coverage. A name is exact when it is the query, or, for a query typed as one identifier such as `ReadFile`, when its tokens are the tokens of the query.
 2. Definitions rank above path matches, which rank above content matches.
 3. Location: non-test source ranks above tests, examples and docs, unless the query or `--include` targets them.
-4. Tie-break: exported before unexported, then kind in the order of the kinds table (section 6), then path depth, path and line, so the order is stable.
+4. Within a tier, definitions without typos rank first, then those whose name is made only of words of the query, then those with more terms held by the name, the container and the whole tokens of the path, then those with more terms in the path.
+5. Importance: exported before unexported, where the language records it, then hand-written files before generated ones, which are detected by name (`.pb.go`, `_generated.go`, `.g.cs` and similar). The directory a file is in does not change the order, and an import count is not used because it needs every file parsed.
+6. The BM25F score.
+7. Tie-break: exported before unexported, then kind in the order of the kinds table (section 6), then path depth, path and line, so the order is stable.
+
+A qualified query `a.b` needs `a` in the container or the path and `b` in the name.
 
 Content matches, and all of `find --text`, are scored per excerpt by query term coverage, then proximity of the terms, then the location rule above. Tie-break is path, then line.
 
-When the main pass, prefix matches included, finds nothing, `find` retries with prefix and single-typo matches on symbol names at a reduced weight, and marks those results `fuzzy`. The fuzzy pass needs the symbols of every parsed file in the scope, so on a cold cache it costs about as much as `map`.
+A name also matches a word as a typo: a word of five to eight letters within one edit of a token of the name, and a word of nine letters or more within two edits, a swap of neighbouring letters counting as one edit. Words under five letters allow none. When the main pass, prefix matches included, finds no definition or path that covers the query by whole tokens or prefixes and the query has a word long enough for a typo, or finds nothing at all, `find` also ranks prefix and typo matches on symbol names at a reduced weight, marks those results `fuzzy`, and merges them with the main results. A typo match ranks below a whole-token or prefix match of a definition and above a path or content match, so `Unmarshall` lists the `Unmarshal` definitions before the comments that hold the word. This is the one mechanism that finds close names: there is no separate suggestion. The fuzzy pass needs the symbols of every parsed file in the scope, so on a cold cache it costs about as much as `map`.
 
 ### `find --files`
 
@@ -541,7 +548,7 @@ Files are ranked by path alone, with the same terms, stems and prefix rule as `f
 
 ### `refs`
 
-`refs` uses reference captures where the language's query has them, so matches in comments and strings are excluded. Elsewhere it falls back to identifier tokens and marks those results `token`. It ranks by file: files with more usages first, then non-test before test, then path. Sites within a file are in line order.
+`refs` uses reference captures where the language's query has them, so matches in comments and strings are excluded. Elsewhere it falls back to identifier tokens and marks those results `token`. It ranks by file: non-test before test, then files with more usages first, then path, so that code outranks any number of test sites. Sites within a file are in line order.
 
 ### `similar`
 
@@ -687,6 +694,11 @@ Languages:
 - Each extension and shebang in the language table maps to its language. Fixtures cover `@body` signatures and `@import` edges for every built-in language.
 - For every query in a fixed test set, the raw-byte candidate scan selects a superset of the files that hold a match.
 - A query word of three letters or more finds tokens that start with it (`spin` and `spi` find `spine`), a word of two letters does not, a whole-token match ranks above a prefix match, and `-term` excludes whole tokens only.
+- A word in the path or the container covers a query word, so a definition whose name holds one word and whose path holds the other has full coverage. In `a.b` the last part matches the name and the earlier parts the container or the path.
+- A name made only of the words of the query ranks above one that merely holds them, an exported name above an unexported one, and a hand-written file above a generated one, all else equal.
+- A lowercase word such as `readfile` finds `ReadFile`, `readFile` and `read_file`, and not `ReadAFile`.
+- A word of five letters finds a name one typo away and a word of nine letters one two typos away, a word of four letters finds neither, and a typo match ranks below a prefix match and above a path or content match.
+- `refs` lists a file of code before a test file that has more sites.
 - A file that makes a grammar exceed the parse time limit or memory cap is counted as skipped for `parse`, and the rest of the call completes.
 - A file with a syntax error still yields the symbols outside the broken region.
 
