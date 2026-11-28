@@ -12,9 +12,17 @@ import (
 )
 
 // codeFiles maps the compiled grammar files below cacheDir to their content.
+// Files the cache keeps for itself, whose names start with a dot, are not
+// grammars.
 func codeFiles(t testing.TB, cacheDir string) map[string]string {
 	t.Helper()
-	return snapshot(t, filepath.Join(cacheDir, "code"))
+	out := snapshot(t, filepath.Join(cacheDir, "code"))
+	for p := range out {
+		if strings.HasPrefix(filepath.Base(p), ".") {
+			delete(out, p)
+		}
+	}
+	return out
 }
 
 // variant is a repository whose a.go the parse cache has not seen for n.

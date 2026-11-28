@@ -182,6 +182,19 @@ func BenchmarkOutlineGenerated(b *testing.B) {
 	benchColdWarm(b, generatedModule(b), "outline", "area3/p37/f5.go")
 }
 
+// BenchmarkOutlinePopulatedCache is a warm outline of one file of
+// generatedModule on a cache that holds the parse results of all its files,
+// which a call that writes nothing must not walk.
+func BenchmarkOutlinePopulatedCache(b *testing.B) {
+	dir, cacheDir := generatedModule(b), b.TempDir()
+	runCached(b, dir, cacheDir, testBuild, "map")
+	runCached(b, dir, cacheDir, testBuild, "outline", "area3/p37/f5.go")
+	b.ResetTimer()
+	for range b.N {
+		runCached(b, dir, cacheDir, testBuild, "outline", "area3/p37/f5.go")
+	}
+}
+
 // BenchmarkGoroot runs the commands on the Go standard library, 12,000 files,
 // where it is installed.
 func BenchmarkGoroot(b *testing.B) {

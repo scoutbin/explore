@@ -25,7 +25,8 @@ import (
 )
 
 const (
-	// DefaultMaxBytes is the size above which a call prunes the cache.
+	// DefaultMaxBytes is the size above which a call that wrote to the cache
+	// prunes it.
 	DefaultMaxBytes = 512 << 20
 
 	// racyWindow is how long before a manifest is written a file must have
@@ -34,8 +35,11 @@ const (
 	racyWindow = 2 * time.Second
 	// touchAfter is the age of a used file at which its modification time is
 	// renewed, which orders pruning by last use at the cost of one syscall per
-	// file and hour.
+	// file and hour. The compiled code is renewed at most that often.
 	touchAfter = time.Hour
+	// renewedName is the file in the compiled code directory whose modification
+	// time says when the code was last renewed.
+	renewedName = ".renewed"
 	// maxFileBytes bounds what is read of one cache file.
 	maxFileBytes = 64 << 20
 )
@@ -101,8 +105,9 @@ type Cache struct {
 	mu      sync.Mutex
 	fresh   manifest // the records of this call
 	dirty   bool
-	stored  bool
+	written int64 // bytes this call wrote, which Close adds to the usage record
 	codeDir string
+	codeMod time.Time // modification time of codeDir when the call got it
 	used    map[string]struct{}
 	langs   map[string][sha256.Size]byte
 }
@@ -142,6 +147,9 @@ func (c *Cache) CompiledDir() (string, error) {
 	}
 	c.mu.Lock()
 	c.codeDir = dir
+	if info, err := os.Stat(dir); err == nil {
+		c.codeMod = info.ModTime()
+	}
 	c.mu.Unlock()
 	return dir, nil
 }
@@ -218,11 +226,12 @@ func (c *Cache) Put(l lang.Language, d Digest, res symbols.File) {
 		return
 	}
 	p := c.entryPath(l, d)
-	if writeAtomic(p, encodeEntry(res)) != nil {
+	data := encodeEntry(res)
+	if writeAtomic(p, data) != nil {
 		return
 	}
 	c.mu.Lock()
-	c.stored = true
+	c.written += int64(len(data))
 	c.used[p] = struct{}{}
 	c.mu.Unlock()
 }
@@ -239,8 +248,9 @@ func (c *Cache) Remember(f walk.File, d Digest) {
 	c.mu.Unlock()
 }
 
-// Close writes the manifest when this call changed it and prunes the cache when
-// it is over its size cap.
+// Close writes the manifest when this call changed it. When this call wrote to
+// the cache, it prunes the cache if it may be over its size cap. A call that
+// wrote nothing leaves the cache as it is.
 func (c *Cache) Close() {
 	if c == nil {
 		return
@@ -251,17 +261,32 @@ func (c *Cache) Close() {
 	if c.dirty {
 		c.writeManifest()
 	}
+	compiled := false
 	if c.codeDir != "" {
+		compiled = c.compiledCode()
 		c.renewCode()
 	}
-	if c.stored || c.codeDir != "" {
-		c.prune()
+	if c.written > 0 || compiled {
+		c.settle(compiled)
 	}
 }
 
-// renewCode touches the old compiled code files, which only wazero reads.
+// compiledCode reports whether the compiled code directory changed since the
+// call got it, which wazero does when it stores a module. Their size is not
+// known to the call, so it ends in a walk.
+func (c *Cache) compiledCode() bool {
+	info, err := os.Stat(c.codeDir)
+	return err != nil || !info.ModTime().Equal(c.codeMod)
+}
+
+// renewCode touches the old compiled code files, which only wazero reads, at
+// most once per touchAfter.
 func (c *Cache) renewCode() {
 	now := time.Now()
+	stamp := filepath.Join(c.codeDir, renewedName)
+	if info, err := os.Stat(stamp); err == nil && now.Sub(info.ModTime()) < touchAfter {
+		return
+	}
 	filepath.WalkDir(c.codeDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
@@ -271,6 +296,22 @@ func (c *Cache) renewCode() {
 		}
 		return nil
 	})
+	if f, err := os.OpenFile(stamp, os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+		f.Close()
+	}
+}
+
+// settle keeps the cache within its cap after a call that wrote to it. It adds
+// what the call wrote to the usage record, and walks the cache to prune it only
+// when the record says it may be over the cap, or says nothing. force walks in
+// any case.
+func (c *Cache) settle(force bool) {
+	now := time.Now()
+	if size, ok := c.estimate(now); ok && !force && size+c.written <= c.cfg.MaxBytes {
+		c.recordWrite(c.written)
+		return
+	}
+	c.recordSize(c.prune(), now)
 }
 
 func (c *Cache) manifest() manifest {
@@ -300,7 +341,10 @@ func (c *Cache) writeManifest() {
 			delete(merged, p)
 		}
 	}
-	writeAtomic(c.manifestPath(), merged.encode())
+	data := merged.encode()
+	if writeAtomic(c.manifestPath(), data) == nil {
+		c.written += int64(len(data))
+	}
 }
 
 // read returns the content of a cache file, and renews its use time when it is
@@ -398,8 +442,9 @@ func writeAtomic(p string, data []byte) error {
 }
 
 // prune removes the least recently used files until the cache fits its cap. It
-// leaves the files this call used and the files used since it started.
-func (c *Cache) prune() {
+// leaves the files this call used and the files used since it started. It
+// returns the size the cache has left.
+func (c *Cache) prune() int64 {
 	type file struct {
 		path  string
 		size  int64
@@ -418,12 +463,12 @@ func (c *Cache) prune() {
 		return nil
 	})
 	if total <= c.cfg.MaxBytes {
-		return
+		return total
 	}
 	slices.SortFunc(files, func(a, b file) int { return a.mtime.Compare(b.mtime) })
 	for _, f := range files {
 		if total <= c.cfg.MaxBytes {
-			return
+			break
 		}
 		if _, used := c.used[f.path]; used || f.mtime.After(c.start) {
 			continue
@@ -432,4 +477,5 @@ func (c *Cache) prune() {
 			total -= f.size
 		}
 	}
+	return total
 }
