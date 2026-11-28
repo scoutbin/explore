@@ -191,8 +191,8 @@ type candidate struct {
 	failed bool
 }
 
-// searchSymbols ranks definitions, paths and content hits, and falls back to
-// near matches of names when that finds nothing.
+// searchSymbols ranks definitions, paths and content hits, and adds near
+// matches of names when that finds no definition or path that covers the query.
 func (r findRequest) searchSymbols(ctx context.Context, s *session, eng *engine.Engine, set *searchSet, q lex.Query, m scan.Matcher) (ranked, error) {
 	cands, res, err := scan.Inspect(ctx, s.fsys, set.files, m, func(f walk.File, data []byte) candidate {
 		parsed, ok := s.parse(ctx, eng, f, data)
@@ -220,7 +220,7 @@ func (r findRequest) searchSymbols(ctx context.Context, s *session, eng *engine.
 	}
 	set.skip(res.Skipped, failed, res.Truncated)
 	opts := r.rankOptions(0)
-	if out.results = rank.Find(q, set.files, files, opts); len(out.results) > 0 {
+	if out.results = rank.Find(q, set.files, files, opts); rank.Settled(q, out.results) {
 		return out, nil
 	}
 	var rest []walk.File
@@ -240,7 +240,7 @@ func (r findRequest) searchSymbols(ctx context.Context, s *session, eng *engine.
 			out.tiers[rest[i].Path] = fileTier(rest[i], p)
 		}
 	}
-	out.results = rank.Fuzzy(q, files, opts)
+	out.results = rank.Merge(out.results, rank.Fuzzy(q, files, opts))
 	return out, nil
 }
 

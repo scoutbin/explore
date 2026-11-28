@@ -85,10 +85,10 @@ func TestFindText(t *testing.T) {
 			[]string{"find", "store"},
 			"a.go:4 type Store\n" +
 				"a.go:8 function NewStore(db string) *Store\n" +
+				"a_test.go:3 function TestNewStore(t *testing.T)\n" +
 				"a.go:12 method Store.Open() error\n" +
 				"a.go:19 method Store.close()\n" +
 				"a.go:5 field Store.db string\n" +
-				"a_test.go:3 function TestNewStore(t *testing.T)\n" +
 				"a.go:3 // Store keeps sessions.\n" +
 				"a.go:9 return &Store{db: db}\n" +
 				"a_test.go:4 NewStore(\"x\")\n",
@@ -115,8 +115,8 @@ func TestFindText(t *testing.T) {
 		{
 			"fuzzy matches are marked",
 			[]string{"find", "stare"},
-			"a.go:8 [fuzzy] function NewStore(db string) *Store\n" +
-				"a.go:4 [fuzzy] type Store\n" +
+			"a.go:4 [fuzzy] type Store\n" +
+				"a.go:8 [fuzzy] function NewStore(db string) *Store\n" +
 				"a_test.go:3 [fuzzy] function TestNewStore(t *testing.T)\n",
 		},
 		{
@@ -128,8 +128,8 @@ func TestFindText(t *testing.T) {
 		{
 			"a term of two letters is not a prefix, only fuzzy",
 			[]string{"find", "st"},
-			"a.go:8 [fuzzy] function NewStore(db string) *Store\n" +
-				"a.go:4 [fuzzy] type Store\n" +
+			"a.go:4 [fuzzy] type Store\n" +
+				"a.go:8 [fuzzy] function NewStore(db string) *Store\n" +
 				"a_test.go:3 [fuzzy] function TestNewStore(t *testing.T)\n",
 		},
 		{

@@ -117,9 +117,9 @@ func TestPipeline(t *testing.T) {
 	got := shown(find(t, files, "user session", rank.Options{Context: 1}))
 	want := `def internal/auth/session.go:4 UserSession
 def internal/auth/session.go:9 NewUserSession
+def internal/auth/session_test.go:3 TestNewUserSession
 def internal/auth/session.go:13 Close
 def internal/auth/session.go:5 ID
-def internal/auth/session_test.go:3 TestNewUserSession
 path internal/auth/session.go
 path internal/auth/session_test.go
 content internal/auth/session.go:2-4

@@ -76,6 +76,14 @@ type Result struct {
 	span     int
 	named    int
 	lower    bool
+	// core is the number of terms the name or container of a definition holds,
+	// and path the number the path holds.
+	core, path int
+	// whole is set when the name of a definition is made of the words of the
+	// query and nothing else.
+	whole bool
+	// typo is the number of terms a fuzzy definition holds only as a typo.
+	typo int
 }
 
 // File is a candidate file: its symbols when it was parsed, its content hits
@@ -199,10 +207,16 @@ func compare(a, b Result) int {
 	var c int
 	switch a.Class {
 	case Definition:
+		sa, sb := Site{a.Path, a.Symbol}, Site{b.Path, b.Symbol}
 		c = cmp.Or(
 			cmp.Compare(boolInt(a.lower), boolInt(b.lower)),
+			cmp.Compare(a.typo, b.typo),
+			cmp.Compare(boolInt(!a.whole), boolInt(!b.whole)),
+			cmp.Compare(b.core+b.path, a.core+a.path),
+			cmp.Compare(b.path, a.path),
+			compareImportance(sa, sb),
 			cmp.Compare(b.score, a.score),
-			compareSites(Site{a.Path, a.Symbol}, Site{b.Path, b.Symbol}),
+			compareSites(sa, sb),
 		)
 	case Path:
 		c = cmp.Or(
@@ -243,9 +257,19 @@ func Best(a, b Site) int {
 	return cmp.Or(cmp.Compare(boolInt(Lower(a.Path)), boolInt(Lower(b.Path))), compareSites(a, b))
 }
 
-func compareSites(a, b Site) int {
+// compareImportance orders two definitions that match alike: exported before
+// not, where the language says which, and hand-written files before generated
+// ones.
+func compareImportance(a, b Site) int {
 	return cmp.Or(
 		cmp.Compare(boolInt(!a.Symbol.Exported), boolInt(!b.Symbol.Exported)),
+		cmp.Compare(boolInt(Generated(a.Path)), boolInt(Generated(b.Path))),
+	)
+}
+
+func compareSites(a, b Site) int {
+	return cmp.Or(
+		compareImportance(a, b),
 		cmp.Compare(a.Symbol.Kind, b.Symbol.Kind),
 		cmp.Compare(depth(a.Path), depth(b.Path)),
 		strings.Compare(a.Path, b.Path),
@@ -280,6 +304,21 @@ func Lower(p string) bool {
 		}
 		return false
 	})
+}
+
+// generatedSuffixes and generatedPrefixes are the names of generated files,
+// matched on the file name without its extension.
+var (
+	generatedSuffixes = []string{"_gen", "_generated", ".gen", ".generated", ".g", ".pb", "_pb2"}
+	generatedPrefixes = []string{"zz_generated"}
+)
+
+// Generated reports whether the name of p is that of a generated file, which
+// is all that is known of it without reading it.
+func Generated(p string) bool {
+	stem := strings.TrimSuffix(path.Base(p), path.Ext(p))
+	return slices.ContainsFunc(generatedSuffixes, func(s string) bool { return strings.HasSuffix(stem, s) }) ||
+		slices.ContainsFunc(generatedPrefixes, func(s string) bool { return strings.HasPrefix(stem, s) })
 }
 
 var locationStems = lex.Stems("test tests spec specs example examples doc docs")
@@ -367,16 +406,123 @@ type doc struct {
 	sym  int
 	tf   []float64 // per query stem and field
 	lens [fields]int
-	held uint64
-	// prefix is the subset of held that is held only as the start of a token.
-	prefix uint64
-	exact  bool
+	reach
+}
+
+// reach is how a symbol holds the terms of a query.
+type reach struct {
+	// held is the set of terms held in any field, and prefix the subset of held
+	// that is held only as the start of a token.
+	held, prefix uint64
+	// covered is the set of terms held by the name, the container or the path,
+	// as the roles of the terms allow, and coverPrefix the subset of covered held
+	// only as a prefix.
+	covered, coverPrefix uint64
+	// core is the number of terms the name or the container holds.
+	core int
+	// path is the number of terms the path holds.
+	path int
+	// named is set when the name holds a term, whole when the name has only
+	// words of the names, and exact when it is the whole query.
+	named, whole, exact bool
+}
+
+// probe holds what reachOf needs from a query.
+type probe struct {
+	terms     []lex.Term
+	qualified bool
+	// names are the terms that name the definition and nameStems their stems in
+	// order.
+	names     []lex.Term
+	nameStems []string
+	// runStems are the stems of the names typed as one word.
+	runStems []string
+}
+
+func newProbe(q lex.Query) probe {
+	p := probe{terms: q.Terms, qualified: q.Qualified()}
+	for _, t := range q.Terms {
+		if !t.Qualifier {
+			p.names = append(p.names, t)
+			p.nameStems = append(p.nameStems, t.Stems...)
+		}
+	}
+	for _, t := range p.names {
+		if t.Run {
+			p.runStems = append(p.runStems, t.Stems...)
+		}
+	}
+	return p
+}
+
+// reachOf says how a symbol with these words holds the terms. A term that
+// qualifies is covered by the container or the path, a term of a qualified
+// query that does not by the name, any term of a plain query by either.
+func (p probe) reachOf(ws [fields]lex.Words, path lex.Words) reach {
+	var r reach
+	for i, t := range p.terms {
+		bit := uint64(1) << i
+		name, owner, dir := t.InName(ws[fName]), t.InName(ws[fOwner]), t.In(path)
+		var cover lex.Hold
+		switch {
+		case t.Qualifier:
+			cover = max(owner, dir)
+		case p.qualified:
+			cover = name
+		default:
+			cover = max(name, owner, dir)
+		}
+		held := max(name, owner, dir)
+		if held != lex.Whole {
+			held = max(held, t.In(ws[fSignature]), t.In(ws[fDoc]), t.In(ws[fPath]))
+		}
+		set(&r.held, &r.prefix, bit, held)
+		set(&r.covered, &r.coverPrefix, bit, cover)
+		if !t.Qualifier && name != lex.Absent {
+			r.named = true
+		}
+		if !t.Qualifier && name != lex.Absent || owner != lex.Absent && (t.Qualifier || !p.qualified) {
+			r.core++
+		}
+		if dir == lex.Whole {
+			r.path++
+		}
+		r.whole = r.whole || !t.Qualifier && t.Joined(ws[fName]) == lex.Whole
+	}
+	toks := ws[fName].Tokens
+	r.whole = r.whole || len(toks) > 0 && !slices.ContainsFunc(toks, func(tok string) bool {
+		return !slices.ContainsFunc(p.names, func(t lex.Term) bool { return t.Spells(tok) })
+	})
+	r.exact = len(p.names) == 1 && p.names[0].Is(ws[fName]) || len(p.runStems) > 1 && slices.Equal(ws[fName].Stems, p.runStems)
+	return r
+}
+
+// set adds bit to all when hold is any hold, and to prefix when it is a prefix.
+func set(all, prefix *uint64, bit uint64, hold lex.Hold) {
+	switch hold {
+	case lex.Whole:
+		*all |= bit
+	case lex.Prefixed:
+		*all |= bit
+		*prefix |= bit
+	}
 }
 
 func definitions(q lex.Query, f filter, files []File) []Result {
 	stems := q.AllStems()
 	prefixes := prefixesOf(q, stems)
-	flat := flatten(q.Terms)
+	probe := newProbe(q)
+	// joined are the terms whose word may run across tokens, with their stem.
+	type joinedTerm struct {
+		term lex.Term
+		stem int
+	}
+	var joined []joinedTerm
+	for _, t := range q.Terms {
+		if t.Word() != "" {
+			joined = append(joined, joinedTerm{t, slices.Index(stems, t.Stems[0])})
+		}
+	}
 	var docs []doc
 	var sumLen [fields]float64
 	df := make([]int, len(stems))
@@ -387,6 +533,7 @@ func definitions(q lex.Query, f filter, files []File) []Result {
 			continue
 		}
 		pathWords := lex.Split(file.Path)
+		dirs := lex.Split(strings.TrimSuffix(file.Path, path.Ext(file.Path)))
 		for si := range file.Symbols {
 			s := &file.Symbols[si]
 			if !f.symbol(s) {
@@ -411,6 +558,19 @@ func definitions(q lex.Query, f filter, files []File) []Result {
 					}
 				}
 			}
+			for fl := range ws {
+				if fl != int(fName) && fl != int(fOwner) {
+					continue
+				}
+				for _, j := range joined {
+					switch j.term.Joined(ws[fl]) {
+					case lex.Whole:
+						d.tf[j.stem*int(fields)+fl]++
+					case lex.Prefixed:
+						prefixTF[j.stem*int(fields)+fl]++
+					}
+				}
+			}
 			seen := false
 			for i := range stems {
 				row := d.tf[i*int(fields) : (i+1)*int(fields)]
@@ -430,8 +590,7 @@ func definitions(q lex.Query, f filter, files []File) []Result {
 			if slices.ContainsFunc(q.Exclude, func(e []string) bool { return heldAll(e, ws[:]) }) {
 				continue
 			}
-			d.held, d.prefix = heldTerms(q.Terms, ws[:])
-			d.exact = slices.Equal(ws[fName].Stems, flat)
+			d.reach = probe.reachOf(ws, dirs)
 			if d.held != 0 {
 				docs = append(docs, d)
 			}
@@ -442,17 +601,20 @@ func definitions(q lex.Query, f filter, files []File) []Result {
 		file := files[d.file]
 		s := &file.Symbols[d.sym]
 		tier := Partial
-		switch {
-		case d.exact:
-			tier = Exact
-		case bits.OnesCount64(d.held) == len(q.Terms):
-			tier = tierOf(d.prefix)
+		if d.named && bits.OnesCount64(d.covered) == len(q.Terms) {
+			tier = tierOf(d.coverPrefix)
+			if d.exact {
+				tier = Exact
+			}
 		}
 		out = append(out, Result{
 			Class: Definition, Tier: tier, Path: file.Path, Start: s.StartLine, End: s.EndLine, Line: s.StartLine, Symbol: s,
 			score:    bm25f(d, df, n, sumLen),
 			coverage: bits.OnesCount64(d.held),
 			prefix:   bits.OnesCount64(d.prefix),
+			core:     d.core,
+			path:     d.path,
+			whole:    d.whole,
 		})
 	}
 	return out
@@ -502,14 +664,6 @@ func bm25f(d doc, df []int, n int, sumLen [fields]float64) float64 {
 		}
 	}
 	return score
-}
-
-func flatten(terms []lex.Term) []string {
-	var out []string
-	for _, t := range terms {
-		out = append(out, t.Stems...)
-	}
-	return out
 }
 
 // heldTerms returns the set of terms that hold in one of the fields, and the
@@ -619,10 +773,42 @@ func span(hits []scan.Hit, want int) int {
 	return best
 }
 
-// Fuzzy ranks the symbols whose names hold every term of q as the start of a
-// word or with one typo. It is for a call whose exact pass found nothing, and
-// it needs the symbols of every parsed file in scope. The kind:, lang: and
-// path: filters and exclusions apply.
+// Settled reports whether rs answers the query without typo matching: it has a
+// definition or a path that covers the query by whole tokens or prefixes, or
+// the query has no word long enough to hold a typo and rs is not empty.
+func Settled(q lex.Query, rs []Result) bool {
+	if len(rs) == 0 {
+		return false
+	}
+	if !slices.ContainsFunc(q.Terms, func(t lex.Term) bool { return lex.Typos(len([]rune(t.Word()))) > 0 }) {
+		return true
+	}
+	return slices.ContainsFunc(rs, func(r Result) bool { return r.Class != Content && r.Tier <= Prefix && !r.prefixOnly() })
+}
+
+// Merge ranks the results of Find together with those of Fuzzy. A fuzzy
+// definition replaces the match of the same symbol.
+func Merge(rs, fuzzy []Result) []Result {
+	type site struct {
+		path  string
+		start int
+	}
+	fuzzed := map[site]bool{}
+	for _, r := range fuzzy {
+		fuzzed[site{r.Path, r.Start}] = true
+	}
+	out := slices.DeleteFunc(slices.Clone(rs), func(r Result) bool { return r.Class == Definition && fuzzed[site{r.Path, r.Start}] })
+	out = append(out, fuzzy...)
+	sortResults(out)
+	return out
+}
+
+// Fuzzy ranks the symbols whose names hold a term of q as the start of a word
+// or with a typo, the other terms being held the same way by the container or
+// the path. It is for a call whose exact pass found no definition, and it needs
+// the symbols of every parsed file in scope. The kind:, lang: and path:
+// filters and exclusions apply. Results rank without typos first, then by the
+// terms the name and the container hold, then by importance.
 func Fuzzy(q lex.Query, files []File, o Options) []Result {
 	f := newFilter(q)
 	lowerOn := !targeted(q, o)
@@ -633,12 +819,14 @@ func Fuzzy(q lex.Query, files []File, o Options) []Result {
 			continue
 		}
 		pathWords := lex.Split(file.Path)
+		dirs := lex.Tokens(strings.TrimSuffix(file.Path, path.Ext(file.Path)))
 		for si := range file.Symbols {
 			s := &file.Symbols[si]
 			if !f.symbol(s) {
 				continue
 			}
-			quality, ok := fuzzyQuality(stems, lex.Tokens(s.Name))
+			name := lex.Tokens(s.Name)
+			m, ok := fuzzyMatch(stems, name, lex.Tokens(s.Container), dirs)
 			if !ok {
 				continue
 			}
@@ -650,7 +838,8 @@ func Fuzzy(q lex.Query, files []File, o Options) []Result {
 			}
 			out = append(out, Result{
 				Class: Definition, Tier: Full, Path: file.Path, Start: s.StartLine, End: s.EndLine, Line: s.StartLine,
-				Symbol: s, Fuzzy: true, score: quality * FuzzyWeight, coverage: len(q.Terms), lower: lowerOn && Lower(file.Path),
+				Symbol: s, Fuzzy: true, score: m.quality * FuzzyWeight, coverage: len(q.Terms), lower: lowerOn && Lower(file.Path),
+				core: m.core, path: m.path, typo: m.typos, whole: len(name) == 1,
 			})
 		}
 	}
@@ -658,54 +847,61 @@ func Fuzzy(q lex.Query, files []File, o Options) []Result {
 	return out
 }
 
-// Shortest stems that may match as a prefix or with a typo. Shorter ones match
-// too much.
-const (
-	minPrefix = 2
-	minTypo   = 4
-)
+// minPrefix is the shortest stem that may match as a prefix, which shorter
+// ones would do too often.
+const minPrefix = 2
 
-// fuzzyQuality is the mean of the best match of each stem among toks: 1 for a
-// prefix, 0.5 for a single typo. It fails when a stem matches no token.
-func fuzzyQuality(stems, toks []string) (float64, bool) {
-	var sum float64
-	for _, s := range stems {
-		best := 0.0
-		for _, t := range toks {
-			switch {
-			case len([]rune(s)) >= minPrefix && strings.HasPrefix(t, s):
-				best = 1
-			case best == 0 && len([]rune(s)) >= minTypo && withinOne(s, t):
-				best = 0.5
-			}
-		}
-		if best == 0 {
-			return 0, false
-		}
-		sum += best
-	}
-	return sum / float64(len(stems)), true
+// fuzzy is how well a symbol holds the stems of a query.
+type fuzzy struct {
+	// quality is the mean of the best match of each stem: 1 for a prefix, 0.5 for
+	// a typo.
+	quality float64
+	// typos counts the stems held only as a typo, core the stems the name or the
+	// container holds and path the stems the path holds.
+	typos, core, path int
 }
 
-// withinOne reports whether a and b differ by one insertion, deletion or
-// substitution.
-func withinOne(a, b string) bool {
-	x, y := []rune(a), []rune(b)
-	if len(x) < len(y) {
-		x, y = y, x
+// fuzzyMatch says how the tokens of a name, its container and its path hold
+// stems. It fails when a stem matches no token or the name matches none.
+func fuzzyMatch(stems, name, owner, dirs []string) (fuzzy, bool) {
+	var m fuzzy
+	named := false
+	for _, s := range stems {
+		inName, inOwner := fuzzyHold(s, name), fuzzyHold(s, owner)
+		inPath := fuzzyHold(s, dirs)
+		best := max(inName, inOwner, inPath)
+		if best == 0 {
+			return fuzzy{}, false
+		}
+		named = named || inName > 0
+		if inName > 0 || inOwner > 0 {
+			m.core++
+		}
+		if inPath > 0 {
+			m.path++
+		}
+		if best < 1 {
+			m.typos++
+		}
+		m.quality += best
 	}
-	if len(x)-len(y) > 1 {
-		return false
+	m.quality /= float64(len(stems))
+	return m, named
+}
+
+// fuzzyHold is how well the stem is held by the best of toks: 1 for a prefix,
+// 0.5 for a typo and 0 for neither.
+func fuzzyHold(stem string, toks []string) float64 {
+	letters := len([]rune(stem))
+	typos := lex.Typos(letters)
+	best := 0.0
+	for _, t := range toks {
+		switch {
+		case letters >= minPrefix && strings.HasPrefix(t, stem):
+			return 1
+		case typos > 0 && lex.Within(t, stem, typos):
+			best = 0.5
+		}
 	}
-	i := 0
-	for i < len(y) && x[i] == y[i] {
-		i++
-	}
-	if i == len(y) {
-		return true
-	}
-	if len(x) == len(y) {
-		return slices.Equal(x[i+1:], y[i+1:])
-	}
-	return slices.Equal(x[i+1:], y[i:])
+	return best
 }

@@ -138,7 +138,7 @@ func TestFindOrder(t *testing.T) {
 				sym("Put", 10, sig("(token string, store int)")),
 				sym("Del", 20, doc("removes a token from the store")),
 				sym("Other", 30))},
-			want: []string{"def a.go:10 Put", "def a.go:20 Del", "def a.go:1 Get"},
+			want: []string{"def a.go:1 Get", "def a.go:10 Put", "def a.go:20 Del"},
 		},
 		{
 			name:  "tests rank below source",
@@ -266,7 +266,7 @@ func TestFindOrder(t *testing.T) {
 
 func TestFindTiers(t *testing.T) {
 	files := []rank.File{file("a.go", sym("UserSession", 1), sym("NewUserSession", 5), sym("User", 9))}
-	got := rank.Find(query(t, "user session"), nil, files, rank.Options{})
+	got := rank.Find(query(t, "UserSession"), nil, files, rank.Options{})
 	var tiers []rank.Tier
 	for _, r := range got {
 		tiers = append(tiers, r.Tier)
@@ -396,7 +396,7 @@ func TestFuzzy(t *testing.T) {
 		},
 		{
 			name:  "every term must match",
-			query: "sess tokn",
+			query: "sess tokenn",
 			files: []rank.File{file("a.go", sym("SessionToken", 1), sym("SessionStore", 5))},
 			want:  []string{"def a.go:1 SessionToken fuzzy"},
 		},
