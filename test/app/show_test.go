@@ -469,3 +469,36 @@ func TestShowJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestPathThroughFileIsMissing(t *testing.T) {
+	dir := showFixture(t)
+	testcases := []struct {
+		name string
+		args func(p string) []string
+	}{
+		{"show", func(p string) []string { return []string{"show", p + ":1"} }},
+		{"outline", func(p string) []string { return []string{"outline", p} }},
+		{"refs", func(p string) []string { return []string{"refs", "Store", p} }},
+	}
+	const throughFile, missing = "a.go/x", "gone/x"
+	same := func(r result, p string) result {
+		r.stdout = strings.ReplaceAll(r.stdout, p, "PATH")
+		r.stderr = strings.ReplaceAll(r.stderr, p, "PATH")
+		return r
+	}
+	for _, tc := range testcases {
+		for _, asJSON := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s json=%v", tc.name, asJSON), func(t *testing.T) {
+				flags := []string{}
+				if asJSON {
+					flags = []string{"--json"}
+				}
+				f := run(t, dir, append(tc.args(throughFile), flags...)...)
+				m := run(t, dir, append(tc.args(missing), flags...)...)
+				if same(f, throughFile) != same(m, missing) || f.code != 2 || !strings.Contains(f.stderr+f.stdout, "no such path") {
+					t.Fatalf("through a file %+v\nmissing %+v", f, m)
+				}
+			})
+		}
+	}
+}

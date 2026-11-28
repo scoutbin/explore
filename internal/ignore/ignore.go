@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"syscall"
 )
 
 const maxFile = 1 << 20
@@ -40,12 +41,13 @@ func Parse(base string, data []byte) *Rules {
 	return r
 }
 
-// Load reads and parses the ignore file at path. A missing file has no rules.
+// Load reads and parses the ignore file at path. A missing file has no rules,
+// and neither has one below a directory that is a file.
 // A file that is not a regular file (a symlink, for instance) or is over 1 MiB is
 // an error, so a caller never silently drops rules it was meant to apply.
 func Load(path, base string) (*Rules, error) {
 	fi, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return &Rules{base: split(base)}, nil
 	}
 	if err != nil {

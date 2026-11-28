@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 var (
@@ -179,7 +180,7 @@ func readLine(path string) (string, error) {
 // evalExisting evaluates the symlinks of p. When p does not exist, the nearest
 // existing parent is evaluated and the missing rest is appended. A dangling
 // symlink is an error, because its target cannot be checked, and so is a rest
-// below a parent that is not a directory, which some systems report as missing.
+// below a parent that is not a directory, which is a path that does not exist.
 func evalExisting(p string) (string, error) {
 	var rest []string
 	for cur := p; ; cur = filepath.Dir(cur) {
@@ -191,10 +192,13 @@ func evalExisting(p string) (string, error) {
 					return "", err
 				}
 				if !fi.IsDir() {
-					return "", fmt.Errorf("%s: not a directory", real)
+					return "", fmt.Errorf("%s: not a directory: %w", real, fs.ErrNotExist)
 				}
 			}
 			return filepath.Join(append([]string{real}, rest...)...), nil
+		}
+		if errors.Is(err, syscall.ENOTDIR) {
+			return "", fmt.Errorf("%s: %w", cur, fs.ErrNotExist)
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
 			return "", err
