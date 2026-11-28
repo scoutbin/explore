@@ -75,7 +75,7 @@ func (a *app) outline(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	res, err := walk.Walk(s.root, s.fsys, walk.Options{Scope: []string{target}})
+	res, err := s.walk(walk.Options{Scope: []string{target}})
 	if err != nil {
 		return err
 	}

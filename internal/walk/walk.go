@@ -37,6 +37,10 @@ type Options struct {
 	Include, Exclude []string
 	// MaxFiles overrides the file cap. Zero means the package constant.
 	MaxFiles int
+	// Known tells the language of a file whose stat, in the fields of f, an
+	// earlier walk judged searchable. A known file is listed without being read.
+	// It runs on several goroutines at once.
+	Known func(f File) (lang string, ok bool)
 }
 
 // File is a searchable file.
@@ -91,7 +95,7 @@ type Result struct {
 // dangling, loops or leaves the root is left out.
 func Walk(r root.Root, fsys FS, o Options) (Result, error) {
 	w := &walker{
-		root: r, fsys: fsys,
+		root: r, fsys: fsys, known: o.Known,
 		include: parse(o.Include), exclude: parse(o.Exclude),
 		max:  cmpOr(o.MaxFiles, MaxFiles),
 		memo: map[string]hideState{}, seen: map[string]bool{},
@@ -133,6 +137,7 @@ type walker struct {
 	root             root.Root
 	fsys             FS
 	include, exclude *ignore.Rules
+	known            func(File) (string, bool)
 	max              int
 	memo             map[string]hideState
 	seen             map[string]bool

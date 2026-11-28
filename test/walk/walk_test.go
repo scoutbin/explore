@@ -17,8 +17,9 @@ import (
 // recorder remembers every name the walk asks the file system about.
 type recorder struct {
 	walk.FS
-	mu    sync.Mutex
-	names []string
+	mu     sync.Mutex
+	names  []string
+	opened []string
 }
 
 func (r *recorder) note(name string) {
@@ -27,7 +28,13 @@ func (r *recorder) note(name string) {
 	r.names = append(r.names, name)
 }
 
-func (r *recorder) Open(name string) (fs.File, error) { r.note(name); return r.FS.Open(name) }
+func (r *recorder) Open(name string) (fs.File, error) {
+	r.note(name)
+	r.mu.Lock()
+	r.opened = append(r.opened, name)
+	r.mu.Unlock()
+	return r.FS.Open(name)
+}
 func (r *recorder) ReadDir(name string) ([]fs.DirEntry, error) {
 	r.note(name)
 	return r.FS.ReadDir(name)
@@ -521,5 +528,58 @@ func TestInspectionFollowsWalkOrder(t *testing.T) {
 				t.Errorf("coverage %+v, want %d skipped for encoding", res.Coverage, encoding)
 			}
 		})
+	}
+}
+
+func TestKnownFilesAreNotRead(t *testing.T) {
+	fx := fixture{files: map[string]string{
+		"known.txt":     "known\n",
+		"other.txt":     "other\n",
+		"sub/known.go":  "package s\n",
+		"pic.png":       "not really a png",
+		envFile:         "T=1\n",
+		"changed.txt":   "changed\n",
+		"toolarge.txt":  strings.Repeat("a\n", 600_000),
+		"nonutf8.txt":   "\xff\xfeh\x00i\x00",
+		"sub/other.txt": "other\n",
+	}}
+	var mu sync.Mutex
+	var asked []string
+	known := func(f walk.File) (string, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, f.Path)
+		lang, ok := map[string]string{"known.txt": "", "sub/known.go": "go", "toolarge.txt": ""}[f.Path]
+		return lang, ok
+	}
+	res, rec, err := run(t, fx, walk.Options{Known: known})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var langs []string
+	for _, f := range res.Files {
+		langs = append(langs, f.Path+"="+f.Lang)
+	}
+	want := []string{"changed.txt=", "known.txt=", "other.txt=", "sub/known.go=go", "sub/other.txt="}
+	if !slices.Equal(langs, want) {
+		t.Errorf("files\n got  %q\n want %q", langs, want)
+	}
+	if res.Coverage.Skipped != (walk.Skipped{Size: 1, Encoding: 1}) {
+		t.Errorf("skipped %+v: a file too large is judged by its size, whatever is known, and one that is not UTF-8 by its content", res.Coverage.Skipped)
+	}
+	for _, p := range []string{"pic.png", envFile} {
+		if slices.Contains(asked, p) {
+			t.Errorf("Known was asked about %s", p)
+		}
+	}
+	opened := func(name string) bool {
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+		return slices.Contains(rec.opened, name)
+	}
+	for name, want := range map[string]bool{"known.txt": false, "sub/known.go": false, "other.txt": true, "sub/other.txt": true, "changed.txt": true, "nonutf8.txt": true} {
+		if opened(name) != want {
+			t.Errorf("%s opened = %v, want %v", name, !want, want)
+		}
 	}
 }

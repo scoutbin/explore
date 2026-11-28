@@ -153,7 +153,7 @@ func (c *Cache) Lookup(l lang.Language, f walk.File) (symbols.File, bool) {
 		return symbols.File{}, false
 	}
 	rec, ok := c.manifest()[f.Path]
-	if !ok || rec.stamp != stampOf(f) {
+	if !ok || rec.stamp != stampOf(f) || rec.digest == (Digest{}) {
 		return symbols.File{}, false
 	}
 	res, ok := c.Get(l, rec.digest)
@@ -163,6 +163,39 @@ func (c *Cache) Lookup(l lang.Language, f walk.File) (symbols.File, bool) {
 		c.mu.Unlock()
 	}
 	return res, ok
+}
+
+// Listed returns the language of f when the manifest knows its stat from a
+// call that judged the file searchable, without reading the file.
+func (c *Cache) Listed(f walk.File) (lang string, ok bool) {
+	if c == nil {
+		return "", false
+	}
+	rec, ok := c.manifest()[f.Path]
+	if !ok || rec.stamp != stampOf(f) {
+		return "", false
+	}
+	return rec.lang, true
+}
+
+// Learn records the files a walk judged searchable, with the stat they had
+// when it looked at them, so that a later call need not read them again.
+func (c *Cache) Learn(files []walk.File) {
+	if c == nil {
+		return
+	}
+	known := c.manifest()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, f := range files {
+		if rec, ok := known[f.Path]; ok && rec.stamp == stampOf(f) {
+			continue
+		}
+		if _, ok := c.fresh[f.Path]; !ok {
+			c.fresh[f.Path] = record{stamp: stampOf(f), lang: f.Lang}
+			c.dirty = true
+		}
+	}
 }
 
 // Get returns the result for content with digest d, parsed as l.
@@ -201,7 +234,7 @@ func (c *Cache) Remember(f walk.File, d Digest) {
 		return
 	}
 	c.mu.Lock()
-	c.fresh[f.Path] = record{stampOf(f), d}
+	c.fresh[f.Path] = record{stamp: stampOf(f), lang: f.Lang, digest: d}
 	c.dirty = true
 	c.mu.Unlock()
 }
@@ -293,7 +326,7 @@ func (c *Cache) read(p string) ([]byte, bool) {
 }
 
 func (c *Cache) manifestPath() string {
-	sum := sha256.Sum256([]byte(c.cfg.Root))
+	sum := sha256.Sum256([]byte(c.cfg.Build + "\x00" + c.cfg.Root))
 	return filepath.Join(c.cfg.Dir, "roots", hex.EncodeToString(sum[:]))
 }
 

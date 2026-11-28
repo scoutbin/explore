@@ -7,12 +7,15 @@ import (
 )
 
 const (
-	manifestMagic = "exm1"
+	manifestMagic = "exm2"
 	maxPath       = 4096
 	// maxManifestEntries is the most files a manifest holds, the most a walk returns.
 	maxManifestEntries = walk.MaxFiles
-	// minManifestEntry is the smallest encoded entry: a path, four numbers and a digest.
-	minManifestEntry = 5 + len(Digest{})
+	// maxLang bounds a language ID.
+	maxLang = 64
+	// minManifestEntry is the smallest encoded entry: a path, four numbers, a
+	// language and a digest.
+	minManifestEntry = 6 + len(Digest{})
 )
 
 // stamp is what a file's stat says, which says whether its content changed.
@@ -26,13 +29,17 @@ func stampOf(f walk.File) stamp {
 	return stamp{f.Size, f.ModTime, f.Inode, f.Ctime}
 }
 
+// record is what an earlier call learned about the file a stamp describes: the
+// language the walk found in it and, once it was parsed, the digest of its
+// content, which is zero before.
 type record struct {
 	stamp
+	lang   string
 	digest Digest
 }
 
-// manifest maps the paths of one root to the digest their content had when
-// their stat was last seen.
+// manifest maps the paths of one root to what was learned about their content
+// when their stat was last seen.
 type manifest map[string]record
 
 func (m manifest) encode() []byte {
@@ -44,6 +51,7 @@ func (m manifest) encode() []byte {
 		w.varint(rec.mtime)
 		w.uvarint(rec.inode)
 		w.varint(rec.ctime)
+		w.str(rec.lang)
 		w.b = append(w.b, rec.digest[:]...)
 	}
 	return seal(manifestMagic, w.b)
@@ -62,7 +70,7 @@ func decodeManifest(data []byte) (manifest, error) {
 	m := make(manifest, n)
 	for range n {
 		p := r.str(maxPath)
-		rec := record{stamp: stamp{size: r.varint(), mtime: r.varint(), inode: r.uvarint(math.MaxUint64), ctime: r.varint()}}
+		rec := record{stamp: stamp{size: r.varint(), mtime: r.varint(), inode: r.uvarint(math.MaxUint64), ctime: r.varint()}, lang: r.str(maxLang)}
 		copy(rec.digest[:], r.bytes(len(rec.digest)))
 		m[p] = rec
 	}

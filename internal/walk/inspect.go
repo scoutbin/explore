@@ -99,10 +99,10 @@ func (w *walker) inspect() ([]File, error) {
 
 // look reads one file and says whether it can be searched. A file that vanished
 // is dropped. info is stat'ed through the open file when it is nil, unless the
-// name says the file is never read, which is then judged by its size alone.
+// name says the file is never read, or Known is asked, which both stat it first.
 func (w *walker) look(buf *bytes.Buffer, c candidate) (inspected, error) {
 	info := c.info
-	if info == nil && text.BinaryName(c.rel) {
+	if info == nil && (w.known != nil || text.BinaryName(c.rel)) {
 		var err error
 		if info, err = w.fsys.Stat(fsPath(c.target)); err != nil {
 			return inspected{}, ignoreGone(err)
@@ -110,10 +110,18 @@ func (w *walker) look(buf *bytes.Buffer, c candidate) (inspected, error) {
 	}
 	if info != nil {
 		switch {
+		case !info.Mode().IsRegular():
+			return inspected{}, nil
 		case info.Size() > text.MaxSize:
 			return inspected{verdict: tooBig}, nil
 		case text.BinaryName(c.rel):
 			return inspected{}, nil
+		case w.known != nil:
+			file := fileOf(c.rel, info)
+			if l, ok := w.known(file); ok {
+				file.Lang = l
+				return inspected{file: file, verdict: listed}, nil
+			}
 		}
 	}
 	f, err := w.fsys.Open(fsPath(c.target))
@@ -148,12 +156,17 @@ func (w *walker) look(buf *bytes.Buffer, c candidate) (inspected, error) {
 	case text.LongLines:
 		return inspected{verdict: longLines}, nil
 	}
-	file := File{Path: c.rel, Size: info.Size(), ModTime: info.ModTime().UnixNano()}
-	file.Inode, file.Ctime = fileID(info)
+	file := fileOf(c.rel, info)
 	if l, ok := lang.Detect(path.Base(c.rel), data[:min(len(data), 256)]); ok {
 		file.Lang = l.ID
 	}
 	return inspected{file: file, verdict: listed}, nil
+}
+
+func fileOf(rel string, info fs.FileInfo) File {
+	f := File{Path: rel, Size: info.Size(), ModTime: info.ModTime().UnixNano()}
+	f.Inode, f.Ctime = fileID(info)
+	return f
 }
 
 func ignoreGone(err error) error {

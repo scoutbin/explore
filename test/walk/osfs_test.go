@@ -62,6 +62,12 @@ func TestOSFSOpenStaysInsideRoot(t *testing.T) {
 	}
 	osfs := openOSFS(t, fx)
 	for _, tc := range testcases {
+		t.Run(tc.name+" stat", func(t *testing.T) {
+			info, err := osfs.Stat(tc.path)
+			if (err == nil) != (tc.want != "") {
+				t.Fatalf("stat %v, %v, want a result: %v", info, err, tc.want != "")
+			}
+		})
 		t.Run(tc.name, func(t *testing.T) {
 			f, err := osfs.Open(tc.path)
 			if tc.want == "" {

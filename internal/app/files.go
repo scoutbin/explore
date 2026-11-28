@@ -77,6 +77,20 @@ func (s *session) Close() {
 	s.fsys.Close()
 }
 
+// walk lists the files of the root like walk.Walk. With a cache, files whose
+// stat it knows are listed without being read, and what the walk finds is kept
+// for the next call.
+func (s *session) walk(o walk.Options) (walk.Result, error) {
+	if s.cache != nil {
+		o.Known = s.cache.Listed
+	}
+	res, err := walk.Walk(s.root, s.fsys, o)
+	if err == nil {
+		s.cache.Learn(res.Files)
+	}
+	return res, err
+}
+
 // extract returns the symbols of data, parsed as l, from the cache when it has
 // them. The digest of data comes with them for Remember.
 func (s *session) extract(ctx context.Context, eng *engine.Engine, l lang.Language, data []byte) (symbols.File, cache.Digest, error) {

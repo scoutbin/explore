@@ -37,7 +37,7 @@ func (s *session) searchSet(paths []string, f filters) (searchSet, error) {
 		}
 		scope = append(scope, target)
 	}
-	res, err := walk.Walk(s.root, s.fsys, f.walkOptions(scope))
+	res, err := s.walk(f.walkOptions(scope))
 	if err != nil {
 		return searchSet{}, err
 	}

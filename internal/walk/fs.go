@@ -48,25 +48,40 @@ func (o *OSFS) Close() error {
 // as a link to a sibling directory, is opened through the root, which decides
 // whether it stays inside.
 func (o *OSFS) Open(name string) (fs.File, error) {
-	dir, base := path.Split(name)
-	if dir == "" || !fs.ValidPath(name) {
-		return o.fsys.Open(name)
-	}
-	h, err := o.dirs.acquire(dir[:len(dir)-1])
-	if err != nil {
-		return o.fsys.Open(name)
-	}
-	defer o.dirs.release(h)
-	if f, err := h.root.Open(base); err == nil {
+	if f, ok := below(o, name, (*os.Root).Open); ok {
 		return f, nil
 	}
 	return o.fsys.Open(name)
 }
 
+// Stat is Open's counterpart for the stat of the file the name leads to.
+func (o *OSFS) Stat(name string) (fs.FileInfo, error) {
+	if info, ok := below(o, name, (*os.Root).Stat); ok {
+		return info, nil
+	}
+	return o.fsys.(fs.StatFS).Stat(name)
+}
+
+// below applies fn to the handle of the directory of name and to its last
+// element. It reports false when that is not possible or fn failed, and the
+// caller falls back to the root.
+func below[T any](o *OSFS, name string, fn func(*os.Root, string) (T, error)) (T, bool) {
+	var zero T
+	dir, base := path.Split(name)
+	if dir == "" || !fs.ValidPath(name) {
+		return zero, false
+	}
+	h, err := o.dirs.acquire(dir[:len(dir)-1])
+	if err != nil {
+		return zero, false
+	}
+	defer o.dirs.release(h)
+	v, err := fn(h.root, base)
+	return v, err == nil
+}
+
 func (o *OSFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	return o.fsys.(fs.ReadDirFS).ReadDir(name)
 }
-
-func (o *OSFS) Stat(name string) (fs.FileInfo, error) { return o.fsys.(fs.StatFS).Stat(name) }
 
 func (o *OSFS) Resolve(rel string) (string, error) { return o.root.Resolve(rel) }
