@@ -12,6 +12,16 @@ image=explore-grammars
 dir=scripts/grammars
 out=.build
 oracle=test/testdata/oracle
+# Packages whose tags.scm is written by hand and is not taken from the upstream grammar.
+own=(golang python)
+
+is_own() {
+  local pkg
+  for pkg in "${own[@]}"; do
+    [ "$1" = "./$pkg/tags.scm" ] && return 0
+  done
+  return 1
+}
 
 "$engine" build --quiet --file "$dir/Containerfile" --tag "$image" "$dir" > /dev/null
 run=("$engine" run --rm --user "$(id -u):$(id -g)" --volume "$PWD/$dir:/src:ro")
@@ -36,10 +46,12 @@ awk -v sums="$out/hashes" '
 
 if [ "${1:-}" = --update ]; then
   cp "$next" "$dir/grammars.lock"
-  cp -R "$out/lang/." internal/lang/
+  while read -r file; do
+    is_own "$file" || cp "$out/lang/$file" "internal/lang/$file"
+  done < <(cd "$out/lang" && find . -type f)
 else
   diff -u "$dir/grammars.lock" "$next"
   while read -r file; do
-    cmp "$out/lang/$file" "internal/lang/$file"
+    is_own "$file" || cmp "$out/lang/$file" "internal/lang/$file"
   done < <(cd "$out/lang" && find . -type f)
 fi
