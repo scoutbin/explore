@@ -70,7 +70,7 @@ These are left out of a call unless the scope names them or a path inside them, 
 
 ### Two kinds of ignore
 
-- `.gitignore`, `.git/info/exclude` and `.ignore` mean "not by default": the path is explicit-only.
+- `.gitignore`, `.git/info/exclude` and `.ignore` mean "not by default": the path is explicit-only. Rules combine like git's: `.git/info/exclude` first, then each directory from the root down, with `.ignore` after `.gitignore` in the same directory. The last matching rule wins.
 - `.exploreignore` means "never": the path is hidden (section 9).
 
 ### File content
@@ -510,9 +510,9 @@ Adding to the list is a security fix and ships in a patch release. Removing an e
 
 - **Repository hide list.** `.exploreignore` adds paths to the hidden set for one repository. Anything it matches is treated exactly like a built-in credential file: never opened, never listed, never counted, and `show` on it behaves like a missing path. Naming the path in the scope does not bring it back.
   - It uses `.gitignore` syntax and may appear in any directory. Patterns apply relative to the directory of the file, like `.gitignore`.
-  - It can only add. A `!` line negates only an earlier line of the same or a parent `.exploreignore`. It cannot reveal a built-in hidden file, and a nested `.exploreignore` cannot reveal what a parent one hid.
+  - It can only add. A `!` line negates only an earlier line of the same file. It cannot reveal a built-in hidden file, and a nested `.exploreignore` cannot reveal what a parent one hid.
   - It is meant to be committed, so every developer and agent on the repository gets the same protection without setup.
-  - explore reads `.exploreignore` files itself and never shows their content, so the list of hidden paths is not exposed through explore.
+  - explore reads `.exploreignore` files itself and never shows their content: the files themselves are hidden, so the list of hidden paths is not exposed through explore.
 - **Isolated parsing.** Grammars, built-in and plugin, parse untrusted source inside WebAssembly with their own linear memory and no host functions beyond memory allocation. Each instance has a memory cap (256 MiB) and each parse has a time limit (2 s). A grammar that crashes, hangs or runs out of memory on a crafted file fails that one file, which is counted in coverage as `parse`, not the call. The time limit depends on the machine, so a `parse` skip is never cached and the next call tries the file again.
 - **Pinned code.** explore loads only modules embedded at build time and verified by `grammars.lock`, and plugins installed by the user and verified by `plugins.lock` (section 7).
 - **Safe terminal output.** Control characters and escape sequences in file content and paths are escaped in text output, so a crafted file cannot rewrite the terminal.
