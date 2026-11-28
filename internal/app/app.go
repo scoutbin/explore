@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/scoutbin/explore/internal/cache"
 	"github.com/scoutbin/explore/internal/output"
@@ -39,10 +40,24 @@ type app struct {
 	deps Deps
 }
 
-// Commands returns outline and show. env supplies the streams.
+// Commands returns find, outline and show. env supplies the streams.
 func Commands(env spine.Env, deps Deps) []*cli.Command {
 	a := &app{env: env, deps: deps}
 	return []*cli.Command{
+		{
+			Name:    "find",
+			Summary: "Find symbols, paths and content that match a query",
+			Flags: slices.Concat(commonFlags(defaultFindBudget), filterFlags(), pagingFlags(defaultFindLimit), []cli.Flag{
+				{Name: "text", Kind: cli.KindBool, Help: "Search content only, for the query as one literal string"},
+				{Name: "regex", Kind: cli.KindBool, Help: "The query is an RE2 regular expression, which implies --text"},
+				{Name: "context", Kind: cli.KindString, Default: fmt.Sprint(defaultFindContext), Help: "Lines around a hit with --text"},
+			}),
+			Args: []cli.Arg{
+				{Name: "query", Required: true, Help: "Words, \"phrases\", -excluded words and kind:, lang: and path: filters"},
+				{Name: "path", Variadic: true, Help: "Files or directories to search, relative to the root"},
+			},
+			Run: func(c *cli.Context) error { return a.finish(c, a.find(c)) },
+		},
 		{
 			Name:    "show",
 			Summary: "Show the lines a selector names, folded to fit the budget",

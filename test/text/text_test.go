@@ -175,3 +175,27 @@ func TestCut(t *testing.T) {
 		})
 	}
 }
+
+func TestLineCountAgreesWithLines(t *testing.T) {
+	testcases := []struct {
+		in   string
+		want int
+	}{
+		{"", 0},
+		{"\xef\xbb\xbf", 0},
+		{"a", 1},
+		{"a\n", 1},
+		{"a\nb", 2},
+		{"\n", 1},
+		{"\n\n", 2},
+		{"a\r\nb\r\n", 2},
+		{"\xef\xbb\xbfa\nb\n", 2},
+		{"a\rb\n", 1},
+	}
+	for _, tc := range testcases {
+		got, indexed := text.LineCount([]byte(tc.in)), text.NewLines([]byte(tc.in)).Count()
+		if got != tc.want || got != indexed {
+			t.Errorf("LineCount(%q) = %d, NewLines counts %d, want %d", tc.in, got, indexed, tc.want)
+		}
+	}
+}

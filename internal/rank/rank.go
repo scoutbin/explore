@@ -243,6 +243,16 @@ func targeted(q lex.Query, o Options) bool {
 	for _, p := range q.Paths {
 		stems = append(stems, lex.Stems(p)...)
 	}
+	return aimsAt(stems)
+}
+
+// Aims reports whether include patterns name tests, examples or docs, which
+// then rank like source.
+func Aims(patterns []string) bool {
+	return slices.ContainsFunc(patterns, func(p string) bool { return aimsAt(lex.Stems(p)) })
+}
+
+func aimsAt(stems []string) bool {
 	return slices.ContainsFunc(stems, func(s string) bool { return slices.Contains(locationStems, s) })
 }
 
@@ -262,7 +272,13 @@ func newFilter(q lex.Query) filter {
 
 func (f filter) kinds() bool { return len(f.kindNames) > 0 }
 
+// textLang is the name of the files without a language in a lang: filter.
+const textLang = "text"
+
 func (f filter) file(p, lang string) bool {
+	if lang == "" {
+		lang = textLang
+	}
 	if len(f.langs) > 0 && !slices.Contains(f.langs, lang) {
 		return false
 	}

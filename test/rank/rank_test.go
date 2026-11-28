@@ -155,6 +155,15 @@ func TestFindOrder(t *testing.T) {
 			want: []string{"def src/a.go:1 Item"},
 		},
 		{
+			name:  "lang:text selects the files without a language",
+			query: "lang:text item",
+			files: []rank.File{
+				file("a.go", sym("Item", 1)),
+				{Path: "b.txt", Lines: 9, Hits: []scan.Hit{{Line: 3, Terms: 1}}},
+			},
+			want: []string{"content b.txt:3-3"},
+		},
+		{
 			name:  "content: coverage, then proximity",
 			query: "alpha beta",
 			opts:  rank.Options{Context: 1},
@@ -401,6 +410,25 @@ func TestBest(t *testing.T) {
 		a, b := sites[best[i]], sites[best[i+1]]
 		if rank.Best(a, b) >= 0 || rank.Best(b, a) <= 0 {
 			t.Fatalf("site %d should rank before site %d", best[i], best[i+1])
+		}
+	}
+}
+
+func TestAims(t *testing.T) {
+	testcases := []struct {
+		patterns []string
+		want     bool
+	}{
+		{nil, false},
+		{[]string{"internal/**"}, false},
+		{[]string{"**/*_test.go"}, true},
+		{[]string{"docs/"}, true},
+		{[]string{"src/", "examples/**"}, true},
+		{[]string{"contest/"}, false},
+	}
+	for _, tc := range testcases {
+		if got := rank.Aims(tc.patterns); got != tc.want {
+			t.Errorf("Aims(%q) = %v, want %v", tc.patterns, got, tc.want)
 		}
 	}
 }

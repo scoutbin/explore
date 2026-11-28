@@ -68,6 +68,11 @@ func TestCachedOutputEqualsUncached(t *testing.T) {
 		{"show symbol by name", []string{"show", "Helper"}},
 		{"show json", []string{"show", "a.go#NewStore", "sub/b.go:1-5", "--json"}},
 		{"show tight budget", []string{"show", "a.go", "--budget", "100"}},
+		{"find symbols", []string{"find", "store"}},
+		{"find json", []string{"find", "store", "--json"}},
+		{"find fuzzy", []string{"find", "stor", "--json"}},
+		{"find in a partial file", []string{"find", "ok"}},
+		{"find text", []string{"find", "--text", "store"}},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {

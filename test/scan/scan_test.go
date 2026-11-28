@@ -370,3 +370,54 @@ func BenchmarkSearch(b *testing.B) {
 		})
 	}
 }
+
+func TestInspectWorksOnEveryFileWithANeedle(t *testing.T) {
+	files := map[string]string{
+		"a.txt": "alpha\nbeta\nalpha beta\n",
+		"b.txt": "gamma\n",
+		"c.txt": "Beta only once\n",
+	}
+	fsys, walked, _ := repo(t, files)
+	m, err := scan.Literal("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Needles = []string{"beta"}
+	type seen struct {
+		hits  []int
+		bytes int
+	}
+	got, res, err := scan.Inspect(context.Background(), fsys, walked, m, func(_ walk.File, data []byte) int { return len(data) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]seen{
+		"a.txt": {[]int{1, 3}, len(files["a.txt"])},
+		"c.txt": {nil, len(files["c.txt"])},
+	}
+	have := map[string]seen{}
+	for _, f := range got {
+		var lines []int
+		for _, h := range f.Hits {
+			lines = append(lines, h.Line)
+		}
+		have[f.File.Path] = seen{lines, f.Value}
+	}
+	if !reflect.DeepEqual(have, want) {
+		t.Fatalf("inspected %v, want %v", have, want)
+	}
+	if res.Files != nil || res.Truncated {
+		t.Fatalf("result %+v", res)
+	}
+}
+
+func TestInspectWithoutLineMatcherFindsNoHits(t *testing.T) {
+	fsys, walked, _ := repo(t, map[string]string{"a.txt": "one\n", "b.txt": "two\n"})
+	got, _, err := scan.Inspect(context.Background(), fsys, walked, scan.Matcher{Needles: []string{"one"}}, func(f walk.File, _ []byte) string { return f.Path })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].File.Path != "a.txt" || got[0].Value != "a.txt" || got[0].Hits != nil {
+		t.Fatalf("got %+v", got)
+	}
+}

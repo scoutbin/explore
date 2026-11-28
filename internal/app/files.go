@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -208,7 +207,7 @@ func (s *session) load(rel string, allowLong bool) (data []byte, reason string, 
 			return nil, skipLong, nil
 		}
 	}
-	return bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), "", nil
+	return text.TrimBOM(data), "", nil
 }
 
 func fsPath(rel string) string {

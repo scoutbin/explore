@@ -98,9 +98,26 @@ type Lines struct {
 	starts []int
 }
 
+// TrimBOM removes a UTF-8 byte order mark from the start of data.
+func TrimBOM(data []byte) []byte { return bytes.TrimPrefix(data, bom) }
+
+// LineCount is the number of lines of data, which NewLines(data).Count()
+// gives too, without indexing them.
+func LineCount(data []byte) int {
+	data = TrimBOM(data)
+	if len(data) == 0 {
+		return 0
+	}
+	n := bytes.Count(data, []byte{'\n'})
+	if data[len(data)-1] != '\n' {
+		n++
+	}
+	return n
+}
+
 // NewLines indexes data, which may start with a UTF-8 byte order mark.
 func NewLines(data []byte) Lines {
-	data = bytes.TrimPrefix(data, bom)
+	data = TrimBOM(data)
 	l := Lines{data: data}
 	if len(data) == 0 {
 		return l

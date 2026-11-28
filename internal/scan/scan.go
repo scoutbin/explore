@@ -65,15 +65,51 @@ type Matcher struct {
 
 // Search finds the hit lines of files, which come from a walk of fsys.
 func Search(ctx context.Context, fsys fs.FS, files []walk.File, m Matcher) (Result, error) {
+	found, res, err := Inspect(ctx, fsys, files, m, func(walk.File, []byte) struct{} { return struct{}{} })
+	for _, f := range found {
+		if len(f.Hits) > 0 {
+			res.Files = append(res.Files, FileHits{Path: f.File.Path, Hits: f.Hits})
+		}
+	}
+	return res, err
+}
+
+// Inspected is a file whose text holds a needle, with its hit lines and the
+// value work made of its text.
+type Inspected[T any] struct {
+	File  walk.File
+	Hits  []Hit
+	Value T
+}
+
+// Inspect searches files like Search and, in the same read, runs work on the
+// text of every file that holds a needle. work runs on several goroutines at
+// once and must not keep the text. A file with a needle is returned even
+// without hits. Result.Files is not set. A Matcher without Line finds no hits.
+func Inspect[T any](ctx context.Context, fsys fs.FS, files []walk.File, m Matcher, work func(walk.File, []byte) T) ([]Inspected[T], Result, error) {
 	var res Result
+	var out []Inspected[T]
 	needles := toBytes(m.Needles)
 	total := 0
-	skipped, err := each(ctx, fsys, files, func(w *worker, data []byte) []Hit {
+	type found struct {
+		hits []Hit
+		val  T
+		ok   bool
+	}
+	skipped, err := each(ctx, fsys, files, func(w *worker, f walk.File, data []byte) found {
 		if !w.has(data, needles) {
-			return nil
+			return found{}
 		}
-		return lineHits(data, m.Line)
-	}, func(f walk.File, hits []Hit) bool {
+		r := found{val: work(f, data), ok: true}
+		if m.Line != nil {
+			r.hits = lineHits(data, m.Line)
+		}
+		return r
+	}, func(f walk.File, r found) bool {
+		if !r.ok {
+			return true
+		}
+		hits := r.hits
 		if len(hits) > MaxFileHits {
 			hits, res.Truncated = hits[:MaxFileHits], true
 		}
@@ -82,14 +118,12 @@ func Search(ctx context.Context, fsys fs.FS, files []walk.File, m Matcher) (Resu
 		if capped {
 			hits, res.Truncated = hits[:room], true
 		}
-		if len(hits) > 0 {
-			total += len(hits)
-			res.Files = append(res.Files, FileHits{Path: f.Path, Hits: hits})
-		}
+		total += len(hits)
+		out = append(out, Inspected[T]{File: f, Hits: hits, Value: r.val})
 		return !capped
 	})
 	res.Skipped = skipped
-	return res, err
+	return out, res, err
 }
 
 // Candidates returns the files whose text holds at least one needle, ignoring
@@ -98,7 +132,7 @@ func Search(ctx context.Context, fsys fs.FS, files []walk.File, m Matcher) (Resu
 func Candidates(ctx context.Context, fsys fs.FS, files []walk.File, needles []string) ([]walk.File, walk.Skipped, error) {
 	want := toBytes(needles)
 	var out []walk.File
-	skipped, err := each(ctx, fsys, files, func(w *worker, data []byte) bool {
+	skipped, err := each(ctx, fsys, files, func(w *worker, _ walk.File, data []byte) bool {
 		return w.has(data, want)
 	}, func(f walk.File, ok bool) bool {
 		if ok {
@@ -209,7 +243,7 @@ func (w *worker) load(fsys fs.FS, name string) ([]byte, reason, error) {
 // each runs work on the text of every file that can still be searched, in
 // parallel, and hands the values to consume in the order of files. It stops
 // when consume returns false. The first read error ends the call.
-func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*worker, []byte) T, consume func(walk.File, T) bool) (walk.Skipped, error) {
+func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*worker, walk.File, []byte) T, consume func(walk.File, T) bool) (walk.Skipped, error) {
 	type outcome struct {
 		val T
 		why reason
@@ -245,7 +279,7 @@ func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*
 					}
 					o := outcome{why: why}
 					if why == readable {
-						o.val = work(w, data)
+						o.val = work(w, chunk[i], data)
 					}
 					outs[i] = o
 				}
