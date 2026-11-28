@@ -238,15 +238,25 @@ func (c *Cache) Put(l lang.Language, d Digest, res symbols.File) {
 }
 
 // Remember records that f, with the stat it has now, has content with digest d.
-// The stat must have been taken before the content was read.
+// The stat must have been taken before the content was read. A record the
+// manifest already holds is not a change.
 func (c *Cache) Remember(f walk.File, d Digest) {
 	if c == nil {
 		return
 	}
+	rec := record{stamp: stampOf(f), verdict: walk.Listed, lang: f.Lang, digest: d}
+	known := c.manifest()
 	c.mu.Lock()
-	c.fresh[f.Path] = record{stamp: stampOf(f), verdict: walk.Listed, lang: f.Lang, digest: d}
+	defer c.mu.Unlock()
+	current, ok := c.fresh[f.Path]
+	if !ok {
+		current, ok = known[f.Path]
+	}
+	if ok && current == rec {
+		return
+	}
+	c.fresh[f.Path] = rec
 	c.dirty = true
-	c.mu.Unlock()
 }
 
 // Close writes the manifest when this call changed it. When this call wrote to

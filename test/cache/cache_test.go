@@ -537,3 +537,44 @@ func TestPruneRemovesLeastRecentlyUsed(t *testing.T) {
 		}
 	}
 }
+
+func TestManifestIsWrittenOnlyWhenItChanged(t *testing.T) {
+	testcases := []struct {
+		name    string
+		record  func(*cache.Cache, walk.File, cache.Digest)
+		rewrite bool
+	}{
+		{"same record", func(c *cache.Cache, f walk.File, d cache.Digest) { c.Remember(f, d) }, false},
+		{"same record learned", func(c *cache.Cache, f walk.File, _ cache.Digest) {
+			c.Learn([]walk.Judged{{File: f, Verdict: walk.Listed}})
+		}, false},
+		{"other digest", func(c *cache.Cache, f walk.File, _ cache.Digest) { c.Remember(f, cache.Sum([]byte("other"))) }, true},
+		{"other stat", func(c *cache.Cache, f walk.File, d cache.Digest) { f.Size++; c.Remember(f, d) }, true},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			f, d := file("a.go"), cache.Sum([]byte("content"))
+			c := open(t, dir, build)
+			c.Remember(f, d)
+			c.Close()
+			manifest := files(t, filepath.Join(dir, "roots"))[0]
+			before, err := os.Stat(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			c = open(t, dir, build)
+			tc.record(c, f, d)
+			c.Close()
+			after, err := os.Stat(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A write goes to a temporary file that is renamed into place.
+			if rewritten := !os.SameFile(before, after); rewritten != tc.rewrite {
+				t.Fatalf("manifest rewritten = %v, want %v", rewritten, tc.rewrite)
+			}
+		})
+	}
+}
