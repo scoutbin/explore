@@ -1,0 +1,275 @@
+// Package scan searches the lines of walked files in parallel. Results come in
+// the order of the files given whatever the worker count, and memory depends on
+// the worker count and the hit caps, not on the size of the repository.
+package scan
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"runtime"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/scoutbin/explore/internal/text"
+	"github.com/scoutbin/explore/internal/walk"
+)
+
+const (
+	// MaxFileHits is the most hit lines kept per file.
+	MaxFileHits = 10_000
+	// MaxHits is the most hit lines kept in total. A search stops there.
+	MaxHits = 200_000
+
+	// batchPerWorker files are in flight per worker. A batch is searched in
+	// parallel, then its results are taken in file order.
+	batchPerWorker = 8
+)
+
+// Hit is a line that matched. Terms is the set of query terms the line holds,
+// one bit per term.
+type Hit struct {
+	Line  int
+	Terms uint64
+}
+
+// FileHits are the hits of one file, in line order.
+type FileHits struct {
+	Path string
+	Hits []Hit
+}
+
+// Result is what a search found. Files holds only files with hits.
+type Result struct {
+	Files []FileHits
+	// Skipped counts files that were searchable when walked and no longer are.
+	Skipped walk.Skipped
+	// Truncated is set when MaxFileHits or MaxHits dropped hits.
+	Truncated bool
+}
+
+// Matcher decides which lines are hits.
+type Matcher struct {
+	// Needles are lower-case. A file whose text holds none of them, ignoring
+	// case, has no hit and its lines are not examined. No needles means every
+	// file is examined.
+	Needles []string
+	// Line returns the terms a line holds, zero when it is not a hit.
+	Line func(line []byte) uint64
+}
+
+// Search finds the hit lines of files, which come from a walk of fsys.
+func Search(ctx context.Context, fsys fs.FS, files []walk.File, m Matcher) (Result, error) {
+	var res Result
+	needles := toBytes(m.Needles)
+	total := 0
+	skipped, err := each(ctx, fsys, files, func(w *worker, data []byte) []Hit {
+		if !w.has(data, needles) {
+			return nil
+		}
+		return lineHits(data, m.Line)
+	}, func(f walk.File, hits []Hit) bool {
+		if len(hits) > MaxFileHits {
+			hits, res.Truncated = hits[:MaxFileHits], true
+		}
+		room := MaxHits - total
+		capped := len(hits) > room
+		if capped {
+			hits, res.Truncated = hits[:room], true
+		}
+		if len(hits) > 0 {
+			total += len(hits)
+			res.Files = append(res.Files, FileHits{Path: f.Path, Hits: hits})
+		}
+		return !capped
+	})
+	res.Skipped = skipped
+	return res, err
+}
+
+// Candidates returns the files whose text holds at least one needle, ignoring
+// case, in the order they were given. Parsing only these never misses a match
+// of a term whose stem is a needle.
+func Candidates(ctx context.Context, fsys fs.FS, files []walk.File, needles []string) ([]walk.File, walk.Skipped, error) {
+	want := toBytes(needles)
+	var out []walk.File
+	skipped, err := each(ctx, fsys, files, func(w *worker, data []byte) bool {
+		return w.has(data, want)
+	}, func(f walk.File, ok bool) bool {
+		if ok {
+			out = append(out, f)
+		}
+		return true
+	})
+	return out, skipped, err
+}
+
+func toBytes(needles []string) [][]byte {
+	out := make([][]byte, len(needles))
+	for i, n := range needles {
+		out[i] = []byte(n)
+	}
+	return out
+}
+
+// lineHits returns the hit lines of data. It reads one hit past MaxFileHits,
+// which tells the caller that hits were dropped.
+func lineHits(data []byte, match func([]byte) uint64) []Hit {
+	var hits []Hit
+	lines := text.NewLines(data)
+	for n := 1; n <= lines.Count() && len(hits) <= MaxFileHits; n++ {
+		line, _ := lines.Line(n)
+		if terms := match(line); terms != 0 {
+			hits = append(hits, Hit{Line: n, Terms: terms})
+		}
+	}
+	return hits
+}
+
+// worker owns the buffers one goroutine reuses for every file.
+type worker struct {
+	buf   bytes.Buffer
+	lower []byte
+}
+
+// has reports whether data holds a needle, ignoring case. With no needles it
+// does.
+func (w *worker) has(data []byte, needles [][]byte) bool {
+	if len(needles) == 0 {
+		return true
+	}
+	w.lower = appendLower(w.lower[:0], data)
+	return slices.ContainsFunc(needles, func(n []byte) bool { return bytes.Contains(w.lower, n) })
+}
+
+// appendLower lower-cases src rune by rune, as strings.ToLower does, so the
+// needles a query derives from its tokens are found.
+func appendLower(dst, src []byte) []byte {
+	for i := 0; i < len(src); {
+		if c := src[i]; c < utf8.RuneSelf {
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			dst = append(dst, c)
+			i++
+			continue
+		}
+		r, n := utf8.DecodeRune(src[i:])
+		dst = utf8.AppendRune(dst, unicode.ToLower(r))
+		i += n
+	}
+	return dst
+}
+
+type reason uint8
+
+const (
+	readable reason = iota
+	gone
+	tooBig
+	notUTF8
+	longLines
+)
+
+// load reads the file at name and says whether it can still be searched. The
+// walk judged the file when it listed it, and a file may change after that.
+func (w *worker) load(fsys fs.FS, name string) ([]byte, reason, error) {
+	f, err := fsys.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, gone, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	w.buf.Reset()
+	if _, err := w.buf.ReadFrom(io.LimitReader(f, text.MaxSize+1)); err != nil {
+		return nil, 0, err
+	}
+	data := w.buf.Bytes()
+	if len(data) > text.MaxSize {
+		return nil, tooBig, nil
+	}
+	switch text.Inspect(data) {
+	case text.Binary:
+		return nil, gone, nil
+	case text.Encoding:
+		return nil, notUTF8, nil
+	case text.LongLines:
+		return nil, longLines, nil
+	}
+	return data, readable, nil
+}
+
+// each runs work on the text of every file that can still be searched, in
+// parallel, and hands the values to consume in the order of files. It stops
+// when consume returns false. The first read error ends the call.
+func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*worker, []byte) T, consume func(walk.File, T) bool) (walk.Skipped, error) {
+	type outcome struct {
+		val T
+		why reason
+	}
+	var skipped walk.Skipped
+	workers := make([]worker, max(1, min(runtime.GOMAXPROCS(0), len(files))))
+	batch := len(workers) * batchPerWorker
+	outs := make([]outcome, batch)
+	for lo := 0; lo < len(files); lo += batch {
+		if err := ctx.Err(); err != nil {
+			return skipped, err
+		}
+		chunk := files[lo:min(lo+batch, len(files))]
+		var next atomic.Int64
+		var failed atomic.Bool
+		var wg sync.WaitGroup
+		errs := make([]error, len(workers))
+		for wi := range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				w := &workers[wi]
+				for !failed.Load() {
+					i := int(next.Add(1)) - 1
+					if i >= len(chunk) {
+						return
+					}
+					data, why, err := w.load(fsys, chunk[i].Path)
+					if err != nil {
+						errs[wi] = err
+						failed.Store(true)
+						return
+					}
+					o := outcome{why: why}
+					if why == readable {
+						o.val = work(w, data)
+					}
+					outs[i] = o
+				}
+			}()
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return skipped, err
+		}
+		for i, f := range chunk {
+			switch outs[i].why {
+			case tooBig:
+				skipped.Size++
+			case notUTF8:
+				skipped.Encoding++
+			case longLines:
+				skipped.LongLines++
+			case readable:
+				if !consume(f, outs[i].val) {
+					return skipped, nil
+				}
+			}
+		}
+		clear(outs)
+	}
+	return skipped, nil
+}
