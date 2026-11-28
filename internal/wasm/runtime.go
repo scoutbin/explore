@@ -83,13 +83,7 @@ func (r *Runtime) compile(ctx context.Context, module []byte) (wazero.CompiledMo
 	if c, ok := r.compiled[key]; ok {
 		return c, nil
 	}
-	c, err := r.rt.CompileModule(ctx, module)
-	if err != nil && r.cache != nil {
-		// wazero reports a file it cannot read as a failure and leaves it in
-		// place, instead of compiling and replacing it.
-		r.purgeCache()
-		c, err = r.rt.CompileModule(ctx, module)
-	}
+	c, err := r.build(ctx, module)
 	if err != nil {
 		return nil, err
 	}
@@ -97,13 +91,29 @@ func (r *Runtime) compile(ctx context.Context, module []byte) (wazero.CompiledMo
 	return c, nil
 }
 
-// purgeCache removes the compiled code files, keeping the directories wazero
-// writes into.
-func (r *Runtime) purgeCache() {
+// build compiles module, through the cache when there is one. When that fails
+// the cache is made again and the compile is tried once more, because wazero
+// reports a file it cannot read, or a directory that is gone, as a failure
+// instead of compiling and replacing it.
+func (r *Runtime) build(ctx context.Context, module []byte) (wazero.CompiledModule, error) {
+	c, err := r.rt.CompileModule(ctx, module)
+	if err != nil && r.cache != nil {
+		r.resetCache(ctx)
+		c, err = r.rt.CompileModule(ctx, module)
+	}
+	return c, err
+}
+
+// resetCache removes the compiled code files and makes the directories wazero
+// writes into again, which it makes only when the cache is created.
+func (r *Runtime) resetCache(ctx context.Context) {
 	filepath.WalkDir(r.cacheDir, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
 			os.Remove(p)
 		}
 		return nil
 	})
+	if c, err := wazero.NewCompilationCacheWithDir(r.cacheDir); err == nil {
+		c.Close(ctx)
+	}
 }

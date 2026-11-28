@@ -118,7 +118,7 @@ func (i *Instance) link(ctx context.Context, rt *Runtime, coreModule, sideModule
 // instantiateShim builds, compiles and instantiates s against the core. The
 // instance owns both modules.
 func (i *Instance) instantiateShim(ctx context.Context, rt *Runtime, s shim) (api.Module, error) {
-	compiled, err := rt.rt.CompileModule(ctx, s.encode())
+	compiled, err := rt.build(ctx, s.encode())
 	if err != nil {
 		return nil, fmt.Errorf("compile shim: %w", err)
 	}
