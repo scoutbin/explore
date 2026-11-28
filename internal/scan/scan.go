@@ -61,6 +61,10 @@ type Matcher struct {
 	// case, has no hit and its lines are not examined. No needles means every
 	// file is examined.
 	Needles []string
+	// Joined are lower-case words that also make a file a candidate when its
+	// text holds one once underscores and hyphens are left out, so that a
+	// word such as readfile finds read_file.
+	Joined []string
 	// Line returns the terms a line holds and which of them only as a prefix.
 	// The terms are zero when the line is not a hit.
 	Line func(line []byte) (terms, prefix uint64)
@@ -92,7 +96,7 @@ type Inspected[T any] struct {
 func Inspect[T any](ctx context.Context, fsys fs.FS, files []walk.File, m Matcher, work func(walk.File, []byte) T) ([]Inspected[T], Result, error) {
 	var res Result
 	var out []Inspected[T]
-	needles := toBytes(m.Needles)
+	needles, joined := toBytes(m.Needles), toBytes(m.Joined)
 	total := 0
 	type found struct {
 		hits []Hit
@@ -100,7 +104,7 @@ func Inspect[T any](ctx context.Context, fsys fs.FS, files []walk.File, m Matche
 		ok   bool
 	}
 	skipped, err := each(ctx, fsys, files, func(w *worker, f walk.File, data []byte) found {
-		if !w.has(data, needles) {
+		if !w.has(data, needles, joined) {
 			return found{}
 		}
 		r := found{val: work(f, data), ok: true}
@@ -136,7 +140,7 @@ func Candidates(ctx context.Context, fsys fs.FS, files []walk.File, needles []st
 	want := toBytes(needles)
 	var out []walk.File
 	skipped, err := each(ctx, fsys, files, func(w *worker, _ walk.File, data []byte) bool {
-		return w.has(data, want)
+		return w.has(data, want, nil)
 	}, func(f walk.File, ok bool) bool {
 		if ok {
 			out = append(out, f)
@@ -174,14 +178,22 @@ type worker struct {
 	lower []byte
 }
 
-// has reports whether data holds a needle, ignoring case. With no needles it
-// does.
-func (w *worker) has(data []byte, needles [][]byte) bool {
+// has reports whether data holds a needle, ignoring case, or a joined word
+// ignoring case, underscores and hyphens. With no needles it does.
+func (w *worker) has(data []byte, needles, joined [][]byte) bool {
 	if len(needles) == 0 {
 		return true
 	}
 	w.lower = appendLower(w.lower[:0], data)
-	return slices.ContainsFunc(needles, func(n []byte) bool { return bytes.Contains(w.lower, n) })
+	holds := func(n []byte) bool { return bytes.Contains(w.lower, n) }
+	if slices.ContainsFunc(needles, holds) {
+		return true
+	}
+	if len(joined) == 0 {
+		return false
+	}
+	w.lower = slices.DeleteFunc(w.lower, func(c byte) bool { return c == '_' || c == '-' })
+	return slices.ContainsFunc(joined, holds)
 }
 
 // appendLower lower-cases src rune by rune, as strings.ToLower does, so the

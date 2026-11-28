@@ -38,9 +38,17 @@ func Regex(re *regexp.Regexp) Matcher {
 // is held when its stem is the stem of a token, or its last word starts a
 // token. A quoted phrase is held when its stems are adjacent and in order. Bit
 // i is set for q.Terms[i], and in prefix when the term is held only by the
-// start of a token. A line that holds an excluded term is not a hit.
+// start of a token. A line that holds an excluded term is not a hit. A file
+// that holds a word of q once underscores and hyphens are left out is a
+// candidate too, for the definitions whose names run the word together.
 func Terms(q lex.Query) Matcher {
-	return Matcher{Needles: q.AllStems(), Line: func(line []byte) (uint64, uint64) {
+	var joined []string
+	for _, t := range q.Terms {
+		if w := t.Word(); w != "" {
+			joined = append(joined, w)
+		}
+	}
+	return Matcher{Needles: q.AllStems(), Joined: joined, Line: func(line []byte) (uint64, uint64) {
 		w := lex.Split(string(line))
 		if len(w.Stems) == 0 {
 			return 0, 0
