@@ -12,6 +12,7 @@ import (
 	"github.com/scoutbin/explore/internal/lang/bash"
 	"github.com/scoutbin/explore/internal/lang/core"
 	"github.com/scoutbin/explore/internal/lang/golang"
+	"github.com/scoutbin/explore/internal/lang/javascript"
 	"github.com/scoutbin/explore/internal/lang/python"
 	"github.com/scoutbin/explore/internal/lang/typescript"
 )
@@ -54,6 +55,7 @@ func TestEmbeddedModulesMatchLock(t *testing.T) {
 		{python.ID, python.Wasm},
 		{bash.ID, bash.Wasm},
 		{typescript.ID, typescript.Wasm},
+		{javascript.ID, javascript.Wasm},
 	}
 	locked := lockedHashes(t)
 	for _, tc := range testcases {

@@ -16,6 +16,7 @@ import (
 	"github.com/scoutbin/explore/internal/lang/bash"
 	"github.com/scoutbin/explore/internal/lang/core"
 	"github.com/scoutbin/explore/internal/lang/golang"
+	"github.com/scoutbin/explore/internal/lang/javascript"
 	"github.com/scoutbin/explore/internal/lang/python"
 	"github.com/scoutbin/explore/internal/lang/typescript"
 	"github.com/scoutbin/explore/internal/wasm"
@@ -23,13 +24,14 @@ import (
 
 const oracleDir = "../testdata/oracle"
 
-var langs = []string{"go", "python", "bash", "typescript"}
+var langs = []string{"go", "python", "bash", "typescript", "javascript"}
 
 var shipped = map[string][]byte{
 	"go":         golang.Wasm,
 	"python":     python.Wasm,
 	"bash":       bash.Wasm,
 	"typescript": typescript.Wasm,
+	"javascript": javascript.Wasm,
 }
 
 // link opens a fresh instance of lang: the shipped core with the shipped grammar linked to it.
