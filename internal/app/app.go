@@ -57,7 +57,8 @@ func (a *app) commands() []*cli.Command {
 			Flags: slices.Concat(commonFlags(defaultFindBudget), filterFlags(), pagingFlags(defaultFindLimit), []cli.Flag{
 				{Name: "text", Kind: cli.KindBool, Help: "Search content only, for the query as one literal string"},
 				{Name: "regex", Kind: cli.KindBool, Help: "The query is an RE2 regular expression, which implies --text"},
-				{Name: "context", Kind: cli.KindString, Default: fmt.Sprint(defaultFindContext), Help: "Lines around a hit with --text"},
+				{Name: "files", Kind: cli.KindBool, Help: "Search file paths only, without reading any file"},
+				{Name: "context", Kind: cli.KindString, Help: fmt.Sprintf("Lines around a hit with --text, %d by default", defaultFindContext)},
 			}),
 			Args: []cli.Arg{
 				{Name: "query", Required: true, Help: "Words, \"phrases\", -excluded words and kind:, lang: and path: filters"},

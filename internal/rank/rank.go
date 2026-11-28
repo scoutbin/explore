@@ -74,6 +74,7 @@ type Result struct {
 	coverage int
 	prefix   int
 	span     int
+	named    int
 	lower    bool
 }
 
@@ -134,6 +135,43 @@ func Find(q lex.Query, all []walk.File, files []File, o Options) []Result {
 	}
 	sortResults(out)
 	return out
+}
+
+// Files ranks the files whose paths match q, without looking at their content.
+// The kind: filter does not apply. A file ranks by the share of terms it holds
+// whole, then the terms it holds, then the terms in its name, then its
+// location, then the length of its path.
+func Files(q lex.Query, all []walk.File, o Options) []Result {
+	f := newFilter(q)
+	lowerOn := !targeted(q, o)
+	var out []Result
+	for _, w := range all {
+		if !f.file(w.Path, w.Lang) {
+			continue
+		}
+		r, ok := pathMatch(q, w.Path)
+		if !ok {
+			continue
+		}
+		name, _ := heldTerms(q.Terms, []lex.Words{lex.Split(path.Base(w.Path))})
+		r.named = bits.OnesCount64(name)
+		// Only tests rank lower here: a file is not tested for being an example or a doc.
+		r.lower = lowerOn && IsTest(w.Path)
+		out = append(out, r)
+	}
+	slices.SortFunc(out, compareFiles)
+	return out
+}
+
+func compareFiles(a, b Result) int {
+	return cmp.Or(
+		cmp.Compare(boolInt(a.prefixOnly()), boolInt(b.prefixOnly())),
+		cmp.Compare(b.coverage, a.coverage),
+		cmp.Compare(b.named, a.named),
+		cmp.Compare(boolInt(a.lower), boolInt(b.lower)),
+		cmp.Compare(len(a.Path), len(b.Path)),
+		strings.Compare(a.Path, b.Path),
+	)
 }
 
 // Text ranks the hits of a content-only search.

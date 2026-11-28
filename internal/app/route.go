@@ -111,7 +111,7 @@ func (a *app) target(c *cli.Context, dashed bool) (string, []string, error) {
 	switch {
 	case len(args) == 0:
 		return "map", nil, nil
-	case len(args) > 1 || dashed:
+	case len(args) > 1 || dashed || c.Bool("files"):
 		return "find", []string{strings.Join(args, " ")}, nil
 	}
 	s, err := a.open(options{root: c.String("root"), noCache: c.Bool("no-cache")})

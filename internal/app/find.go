@@ -26,6 +26,7 @@ type findRequest struct {
 	paging      paging
 	contentOnly bool
 	regex       bool
+	files       bool
 	around      int
 	opts        options
 }
@@ -42,10 +43,19 @@ func (r ranked) tier(files []walk.File, p string) string {
 	if t, ok := r.tiers[p]; ok {
 		return t
 	}
-	if i, ok := slices.BinarySearchFunc(files, p, func(f walk.File, p string) int { return strings.Compare(f.Path, p) }); ok {
-		return fileTier(files[i], nil)
+	if f, ok := fileAt(files, p); ok {
+		return fileTier(f, nil)
 	}
 	return output.TierText
+}
+
+// fileAt is the file at p, among files sorted by path.
+func fileAt(files []walk.File, p string) (walk.File, bool) {
+	i, ok := slices.BinarySearchFunc(files, p, func(f walk.File, p string) int { return strings.Compare(f.Path, p) })
+	if !ok {
+		return walk.File{}, false
+	}
+	return files[i], true
 }
 
 // fileTier is the tier of a file given what parsing it returned, nil for a
@@ -73,14 +83,20 @@ func (a *app) find(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	around, err := intFlag(c, "context", 0)
-	if err != nil {
-		return err
+	regex, files := c.Bool("regex"), c.Bool("files")
+	if files && (c.Bool("text") || regex || c.String("context") != "") {
+		return usage("--files cannot be combined with --text, --regex or --context")
 	}
-	regex := c.Bool("regex")
+	// An unset --context stays empty, so that --files can tell it from one given.
+	around := defaultFindContext
+	if c.String("context") != "" {
+		if around, err = intFlag(c, "context", 0); err != nil {
+			return err
+		}
+	}
 	req := findRequest{
 		query: c.Args()[0], paths: c.Args()[1:], filters: fl, paging: pg,
-		contentOnly: c.Bool("text") || regex, regex: regex, around: around, opts: opts,
+		contentOnly: c.Bool("text") || regex, regex: regex, files: files, around: around, opts: opts,
 	}
 	matcher, q, err := req.matcher()
 	if err != nil {
@@ -94,6 +110,13 @@ func (a *app) find(c *cli.Context) error {
 	set, err := s.searchSet(req.paths, fl)
 	if err != nil {
 		return err
+	}
+	if req.files {
+		p, err := req.page(s, set, ranked{results: rank.Files(q, set.files, req.rankOptions(0))})
+		if err != nil {
+			return err
+		}
+		return a.emit(p)
 	}
 	ctx := context.Background()
 	eng := engine.New(ctx, s.compiled)
@@ -134,6 +157,9 @@ func (r findRequest) matcher() (scan.Matcher, lex.Query, error) {
 	q, err := lex.Parse(r.query)
 	if err != nil {
 		return scan.Matcher{}, lex.Query{}, usage("%v", err)
+	}
+	if r.files && len(q.Kinds) > 0 {
+		return scan.Matcher{}, lex.Query{}, usage("kind: does not apply to --files, which searches paths only")
 	}
 	return scan.Terms(q), q, nil
 }
@@ -242,6 +268,15 @@ func (r findRequest) page(s *session, set searchSet, found ranked) (*page, error
 	}
 	prev := newPreviewer(s)
 	for _, res := range shown {
+		if r.files {
+			f, _ := fileAt(set.files, res.Path)
+			pc, err := filePiece(f)
+			if err != nil {
+				return nil, err
+			}
+			p.pieces = append(p.pieces, pc)
+			continue
+		}
 		pc, err := r.piece(prev, res, found.tier(set.files, res.Path))
 		if err != nil {
 			return nil, err
@@ -264,6 +299,9 @@ func (r findRequest) inputFlags() map[string]any {
 	if r.regex {
 		m["regex"] = true
 	}
+	if r.files {
+		m["files"] = true
+	}
 	return m
 }
 
@@ -271,6 +309,9 @@ func (r findRequest) inputFlags() map[string]any {
 // common ones.
 func (r findRequest) carry() []string {
 	args := r.filters.carry()
+	if r.files {
+		args = append(args, "--files")
+	}
 	if r.regex {
 		args = append(args, "--regex")
 	} else if r.contentOnly {

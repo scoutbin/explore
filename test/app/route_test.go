@@ -33,6 +33,9 @@ func TestRouteEqualsTheExplicitCommand(t *testing.T) {
 		{"a line that defines a symbol", []string{"a.go:8"}, []string{"refs", "NewStore"}},
 		{"a line inside a member", []string{"a.go:13"}, []string{"refs", "Store.Open"}},
 		{"a word", []string{"Store"}, []string{"find", "Store"}},
+		{"--files with a word that names a file", []string{"--files", "a.go"}, []string{"find", "--files", "a.go"}},
+		{"--files with a word that names a directory", []string{"--files", "sub"}, []string{"find", "--files", "sub"}},
+		{"--files with several words", []string{"--files", "sub", "deep"}, []string{"find", "--files", "sub deep"}},
 		{"several words", []string{"store", "open"}, []string{"find", "store open"}},
 		{"a missing path", []string{"nope/a.go"}, []string{"find", "nope/a.go"}},
 		{"a symbol of a missing path", []string{"nope.go#Store"}, []string{"find", "nope.go#Store"}},
@@ -76,6 +79,7 @@ func TestRouteNamesTheRoutedCommand(t *testing.T) {
 		{[]string{"a.go#Store"}, "refs"},
 		{[]string{"a.go:5"}, "refs"},
 		{[]string{"Store"}, "find"},
+		{[]string{"--files", "sub"}, "find"},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.command, func(t *testing.T) {

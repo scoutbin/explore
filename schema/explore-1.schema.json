@@ -122,6 +122,17 @@
         "preview": { "type": "string" }
       }
     },
+    "fileResult": {
+      "type": "object",
+      "required": ["ref", "path", "tier", "size"],
+      "properties": {
+        "ref": { "type": "string" },
+        "path": { "type": "string" },
+        "tier": { "enum": ["parsed", "text"] },
+        "lang": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
     "refsResult": {
       "type": "object",
       "required": ["ref", "path", "line", "end", "tier", "match", "preview"],
@@ -385,7 +396,12 @@
         "input": { "$ref": "#/$defs/input" },
         "results": {
           "type": "array",
-          "items": { "$ref": "#/$defs/findResult" }
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/findResult" },
+              { "$ref": "#/$defs/fileResult" }
+            ]
+          }
         },
         "omitted": { "$ref": "#/$defs/omitted" },
         "coverage": { "$ref": "#/$defs/coverage" },

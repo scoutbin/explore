@@ -109,6 +109,7 @@ Each command does one job and answers one question.
 | `--include`, `--exclude <glob>` | `map`, `find`, `refs`        | none                     | Filter the file set. Repeatable                      |
 | `--limit <n>`                   | `find`, `refs`               | 20 (`refs`: 50)          | Most results to return                               |
 | `--offset <n>`                  | `find`, `refs`, `outline`    | 0                        | Skip the first n results or outline entries          |
+| `--files`                       | `find`                       | off                      | Search file paths only. No file is read              |
 | `--text`                        | `find`                       | off                      | Content-only search                                  |
 | `--regex`                       | `find`                       | off                      | Query is an RE2 regular expression. Implies `--text` |
 | `--context <n>`                 | `find --text`, `show`        | 1 (`find`), 3 (`show`)   | Lines around a hit or a `path:line` selector         |
@@ -126,6 +127,8 @@ spine adds `--json`, `--no-color` and `-h`.
 `refs` takes one name, or `Type.member`. It has no query syntax; filters come from flags. Without type information, `Type.member` uses a textual rule: it keeps the sites of `member` in files where the token `Type` also appears. It only removes sites, never adds them.
 
 `find --text` searches content only, in every tier, and skips symbol and path matching. It is for strings that are not names: an error message, a config key, a URL. The whole query is one literal substring matched within a line. It is case-insensitive unless the query contains an upper-case letter. Hits are grouped by file and hits within `--context` lines of each other merge into one excerpt. `--regex` makes the query an RE2 expression, matched against each line with RE2's own case rules, and implies `--text`. Without `--text`, `find` still returns content hits, ranked below symbol and path matches.
+
+`find --files` searches file paths only, with the query syntax and term rules above: the terms match the tokens of the directories and the file name, whole or as a prefix, and `-term`, `lang:` and `path:` apply. No file is opened or parsed, so the call costs a walk, which on a warm cache reads no file either. Every result is a file, with no symbol or content hits and no fuzzy retry. `kind:` has no meaning for paths and is a usage error, as is combining `--files` with `--text`, `--regex` or `--context`. A call that finds no file exits 1.
 
 ### Outline
 
@@ -162,6 +165,7 @@ A call without a command name runs the command its arguments route to. A registe
 
 - A hidden path routes exactly like a missing one, to `find`, so the routing never shows that it exists.
 - Every token after `--` is a find query term, so `explore -- map` searches for `map`.
+- With `--files`, the arguments always route to `find`, as `find --files` with the arguments joined, so a word that names a path is still searched for.
 - A member found by `path:line` is named `Type.member`. A line with no symbol is reported on stderr and exits 1.
 - The call accepts the flags of the commands it can route to. A flag that does not apply to the chosen command is a usage error that names the flag and the command.
 - Output is byte-identical to the explicit command with the same arguments and flags, except that JSON `command` names the routed command. Printed commands, such as continuation footers and fold markers, name the explicit command.
@@ -210,6 +214,16 @@ internal/auth/session_test.go:15 func TestNewSession(t *testing.T)
 docs/auth.md:12 [text] New sessions expire after 24 hours.
 -- 9 more: explore find "new session" --offset 3
 -- scanned 4,812 files; skipped 3 (size); not searched: ignored, dependency paths (name a path to include one)
+```
+
+`find --files`, one line per file with its language or the `[text]` marker, and its size in bytes:
+
+```text
+internal/app/route.go go 6412 B
+internal/app/route_test.go go 3120 B
+docs/routes.md [text] 912 B
+-- 4 more: explore find route --files --offset 3
+-- scanned 4,812 files
 ```
 
 `find --text`:
@@ -283,6 +297,7 @@ Result fields:
 - **Location**, in every result: `ref`, `path`, `line`, `end`, `tier` (`parsed`, `partial`, `text`) and `plugin` when a plugin produced it.
 - **Symbol**, when the result is a symbol: `name`, `kind`, `tag` (for kind `other`), `container`, `signature`, `exported`.
 - `find`: location, `match` (`symbol`, `path`, `content`, `fuzzy`), `symbol` when present, `preview`.
+- `find --files`: one result per file with `ref` (the path), `path`, `tier` (`parsed` for a file with a built-in language, else `text`), `lang` when the file has a built-in language, and `size` in bytes. There is no `line`, `end`, `match` or `preview`.
 - `refs`: location, `match` (`reference`, `token`), `enclosing` (a symbol), `preview`.
 - `outline`: one result per file with `path`, `tier` and `symbols`, a tree where each symbol has its location and `children`. Subdirectories appear as `{ "path", "files" }`.
 - `show`: location, `symbol` when present, `lines` (`{ "n", "text" }`) and `folded` (`{ "line", "end", "next" }`).
@@ -500,6 +515,17 @@ Content matches, and all of `find --text`, are scored per excerpt by query term 
 
 When the main pass, prefix matches included, finds nothing, `find` retries with prefix and single-typo matches on symbol names at a reduced weight, and marks those results `fuzzy`. The fuzzy pass needs the symbols of every parsed file in the scope, so on a cold cache it costs about as much as `map`.
 
+### `find --files`
+
+Files are ranked by path alone, with the same terms, stems and prefix rule as `find`. In order:
+
+1. A file that holds at least one term as a whole token ranks above a file whose every matched term is only a prefix.
+2. More terms matched.
+3. More terms matched in the file name than in its directories.
+4. Non-test before test, unless the query or `--include` targets tests, examples or docs as above. Only tests rank lower here.
+5. Shorter path.
+6. Path in byte order.
+
 ### `refs`
 
 `refs` uses reference captures where the language's query has them, so matches in comments and strings are excluded. Elsewhere it falls back to identifier tokens and marks those results `token`. It ranks by file: files with more usages first, then non-test before test, then path. Sites within a file are in line order.
@@ -618,6 +644,7 @@ Files and paths:
 - Ignored and dependency paths never appear in results unless the scope names them or a path inside them. A glob in `--include` does not bring them in. A path matched only by `.gitignore` or `.ignore` is searchable when the scope names it.
 - `map`, `find` and `refs` print a coverage line that matches the files actually scanned and skipped.
 - A CRLF file has the same line numbers as its LF version. A UTF-16 file is counted as skipped for `encoding`.
+- `find --files` lists a file whose path matches the query and no file that matches only in its content, ranks as section 8 says, reads no file beyond the walk's, and exits 2 for `kind:` and for `--text`, `--regex` or `--context`.
 - `find` and `find --text` return content hits from text-tier files (for example YAML and Markdown in a fixture), marked `text`.
 - A selector or symlink that resolves outside the root is rejected or not followed.
 - `show` with one missing path among valid selectors exits 2 and prints nothing to stdout. With one unknown symbol among valid selectors it shows the rest and exits 0.
