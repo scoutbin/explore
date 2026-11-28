@@ -23,8 +23,7 @@ const (
 	workersPerCPU = 4
 )
 
-// candidate is a file the walk found, still to be looked at. info is nil when
-// it has not been stat'ed.
+// candidate is a file the walk found, still to be looked at, with its stat.
 type candidate struct {
 	rel, target string
 	info        fs.FileInfo
@@ -115,30 +114,22 @@ func (w *walker) inspect() (files []File, judged []Judged, err error) {
 }
 
 // look reads one file and says whether it can be searched. A file that vanished
-// is dropped. info is stat'ed through the open file when it is nil, unless the
-// name says the file is never read, or Known is asked, which both stat it first.
+// is dropped. The stat in c is taken before the content is read, so a change
+// after it is a change to the file.
 func (w *walker) look(buf *bytes.Buffer, c candidate) (inspected, error) {
 	info := c.info
-	if info == nil && (w.known != nil || text.BinaryName(c.rel)) {
-		var err error
-		if info, err = w.fsys.Stat(fsPath(c.target)); err != nil {
-			return inspected{}, ignoreGone(err)
-		}
-	}
-	if info != nil {
-		file := fileOf(c.rel, info)
-		switch {
-		case !info.Mode().IsRegular():
-			return inspected{}, nil
-		case info.Size() > text.MaxSize:
-			return inspected{file, TooBig}, nil
-		case text.BinaryName(c.rel):
-			return inspected{file, Binary}, nil
-		case w.known != nil:
-			if v, l, ok := w.known(file); ok {
-				file.Lang = l
-				return inspected{file, v}, nil
-			}
+	file := fileOf(c.rel, info)
+	switch {
+	case !info.Mode().IsRegular():
+		return inspected{}, nil
+	case info.Size() > text.MaxSize:
+		return inspected{file, TooBig}, nil
+	case text.BinaryName(c.rel):
+		return inspected{file, Binary}, nil
+	case w.known != nil:
+		if v, l, ok := w.known(file); ok {
+			file.Lang = l
+			return inspected{file, v}, nil
 		}
 	}
 	f, err := w.fsys.Open(fsPath(c.target))
@@ -146,18 +137,6 @@ func (w *walker) look(buf *bytes.Buffer, c candidate) (inspected, error) {
 		return inspected{}, ignoreGone(err)
 	}
 	defer f.Close()
-	if info == nil {
-		if info, err = f.Stat(); err != nil {
-			return inspected{}, ignoreGone(err)
-		}
-		switch {
-		case !info.Mode().IsRegular():
-			return inspected{}, nil
-		case info.Size() > text.MaxSize:
-			return inspected{fileOf(c.rel, info), TooBig}, nil
-		}
-	}
-	file := fileOf(c.rel, info)
 	buf.Reset()
 	if _, err := buf.ReadFrom(io.LimitReader(f, text.MaxSize+1)); err != nil {
 		return inspected{}, ignoreGone(err)

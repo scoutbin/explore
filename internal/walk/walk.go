@@ -334,7 +334,11 @@ func (w *walker) entry(rel string, e fs.DirEntry, stack ignore.Stack) error {
 
 func (w *walker) link(rel string, e fs.DirEntry) error {
 	if e.Type()&fs.ModeSymlink == 0 {
-		return w.file(rel, rel, nil, false)
+		info, err := e.Info()
+		if err != nil {
+			return ignoreGone(err)
+		}
+		return w.file(rel, rel, info, false)
 	}
 	target, err := w.fsys.Resolve(fsPath(rel))
 	if err != nil {
@@ -361,10 +365,9 @@ func (w *walker) selected(rel string) bool {
 	return w.exclude == nil || !w.exclude.Ignored(rel, false)
 }
 
-// file queues the file at rel, whose content is at target, for inspection. A
-// file named by the scope still goes through the filters. info is nil for a
-// file that has not been stat'ed: it is taken from the open file, which saves a
-// lookup, unless the name says the file is never read.
+// file queues the file at rel, whose content is at target and whose stat is
+// info, for inspection. A file named by the scope still goes through the
+// filters.
 func (w *walker) file(rel, target string, info fs.FileInfo, named bool) error {
 	if named && !w.selected(rel) {
 		return nil
