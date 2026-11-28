@@ -109,18 +109,21 @@ func (s *session) extract(ctx context.Context, eng *engine.Engine, l lang.Langua
 // the root, and stats it. A hidden path is reported exactly like a missing
 // one, and nothing is looked up for it beyond the name checks. The hidden
 // check applies to the path as typed and to where it leads, so a link to a
-// hidden file is hidden too.
+// hidden file is hidden too. A name with a ':' that cannot be looked up is a
+// missing path whatever the OS reports, because some file systems reject such
+// a name with an error other than not-exist, and a selector is such a name.
 func (s *session) locate(arg string) (string, fs.FileInfo, error) {
 	lexical, err := s.lexical(arg)
 	if err != nil {
-		return "", nil, s.pathError(arg, err)
+		return "", nil, s.pathError(arg, false, err)
 	}
 	if h, err := s.hidden(lexical); err != nil || h {
 		return "", nil, orNoPath(arg, err)
 	}
+	colon := strings.Contains(lexical, ":")
 	target, err := s.root.Resolve(arg)
 	if err != nil {
-		return "", nil, s.pathError(arg, err)
+		return "", nil, s.pathError(arg, colon, err)
 	}
 	if target != lexical {
 		if h, err := s.hidden(target); err != nil || h {
@@ -128,7 +131,7 @@ func (s *session) locate(arg string) (string, fs.FileInfo, error) {
 		}
 	}
 	info, err := s.fsys.Stat(fsPath(target))
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || colon && err != nil {
 		return "", nil, noPath(arg)
 	}
 	if err != nil {
@@ -144,11 +147,11 @@ func orNoPath(arg string, err error) error {
 	return noPath(arg)
 }
 
-func (s *session) pathError(arg string, err error) error {
+func (s *session) pathError(arg string, colon bool, err error) error {
 	switch {
 	case errors.Is(err, root.ErrOutside):
 		return &failure{code: output.CodePath, msg: fmt.Sprintf("path is outside the root: %q", arg)}
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist), colon:
 		return noPath(arg)
 	}
 	return err
