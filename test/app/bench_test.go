@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -39,9 +40,13 @@ func generatedTree(b *testing.B) string {
 }
 
 func BenchmarkOutlineDirectory(b *testing.B) {
-	dir := generatedTree(b)
-	args := []string{"outline", "pkg"}
+	benchColdWarm(b, generatedTree(b), "outline", "pkg")
+}
 
+// benchColdWarm times a call on an empty cache and on a cache the call itself
+// has filled.
+func benchColdWarm(b *testing.B, dir string, args ...string) {
+	b.Helper()
 	b.Run("cold", func(b *testing.B) {
 		for range b.N {
 			b.StopTimer()
@@ -133,6 +138,7 @@ func generatedModule(b *testing.B) string {
 		for j := range 6 {
 			fmt.Fprintf(&src, "func (t *T%[1]d) Method%[2]d(n int) int { return n }\n\n", n, j)
 		}
+		fmt.Fprintf(&src, "func Unique%d() {}\n", i)
 		write(fmt.Sprintf("area%d/p%d/f%d.go", pkg/10, pkg, n), src.String())
 	}
 	age(b, dir)
@@ -140,29 +146,47 @@ func generatedModule(b *testing.B) string {
 }
 
 func BenchmarkMap(b *testing.B) {
-	dir := generatedModule(b)
-	args := []string{"map"}
+	benchColdWarm(b, generatedModule(b), "map")
+}
 
-	b.Run("cold", func(b *testing.B) {
-		for range b.N {
-			b.StopTimer()
-			cacheDir, err := os.MkdirTemp("", "explore-bench-cache")
-			if err != nil {
-				b.Fatal(err)
-			}
-			b.StartTimer()
-			runCached(b, dir, cacheDir, testBuild, args...)
-			b.StopTimer()
-			os.RemoveAll(cacheDir)
-		}
-	})
-	b.Run("warm", func(b *testing.B) {
-		cacheDir := b.TempDir()
-		runCached(b, dir, cacheDir, testBuild, args...)
-		runCached(b, dir, cacheDir, testBuild, args...)
-		b.ResetTimer()
-		for range b.N {
-			runCached(b, dir, cacheDir, testBuild, args...)
-		}
-	})
+// BenchmarkSearch is find and refs over the 10,000 files of generatedModule.
+// find-common asks for a name every file defines, so it parses them all.
+func BenchmarkSearch(b *testing.B) {
+	dir := generatedModule(b)
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"find", []string{"find", "Unique1234"}},
+		{"find-common", []string{"find", "Method3"}},
+		{"find-text", []string{"find", "--text", "return n"}},
+		{"refs", []string{"refs", "Unique1234"}},
+	} {
+		b.Run(tc.name, func(b *testing.B) { benchColdWarm(b, dir, tc.args...) })
+	}
+}
+
+// BenchmarkOutlineGenerated is the outline of one file of generatedModule.
+func BenchmarkOutlineGenerated(b *testing.B) {
+	benchColdWarm(b, generatedModule(b), "outline", "area3/p37/f5.go")
+}
+
+// BenchmarkGoroot runs the commands on the Go standard library, 12,000 files,
+// where it is installed.
+func BenchmarkGoroot(b *testing.B) {
+	src := filepath.Join(runtime.GOROOT(), "src")
+	if _, err := os.Stat(src); err != nil {
+		b.Skipf("no Go source at %s", src)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"map", []string{"map"}},
+		{"find", []string{"find", "ParseDuration"}},
+		{"find-text", []string{"find", "--text", "connection reset by peer"}},
+		{"refs", []string{"refs", "ParseDuration"}},
+	} {
+		b.Run(tc.name, func(b *testing.B) { benchColdWarm(b, src, append(tc.args, "--root", src)...) })
+	}
 }
