@@ -51,7 +51,10 @@ func TestStem(t *testing.T) {
 		{"user", "user"},
 		{"uses", "uses"}, // four letters: left alone
 		{"12345", "12345"},
-		{"ending", "end"},
+		{"string", "string"}, // three letters would remain
+		{"strings", "string"},
+		{"files", "file"},
+		{"builder", "build"},
 		{"session", "session"},
 	}
 	for _, tc := range testcases {
@@ -74,7 +77,11 @@ func TestParse(t *testing.T) {
 		want lex.Query
 	}{
 		{"words", "user session", lex.Query{Terms: []lex.Term{term("user"), term("session")}}},
-		{"identifier splits into terms", "UserSession", lex.Query{Terms: []lex.Term{term("user"), term("session")}}},
+		{"identifier splits into terms that ran together", "UserSession", lex.Query{Terms: []lex.Term{run(term("user")), run(term("session"))}}},
+		{"qualified word", "http.Server", lex.Query{Terms: []lex.Term{qualifier(term("http")), term("server")}}},
+		{"longer qualifier", "a.net.Server", lex.Query{Terms: []lex.Term{qualifier(lex.Term{Stems: []string{"a"}}), qualifier(term("net")), term("server")}}},
+		{"a word that is a name once is a name", "http.Server http", lex.Query{Terms: []lex.Term{term("http"), term("server")}}},
+		{"dots that are not identifiers do not qualify", "a..b 1.5", lex.Query{Terms: []lex.Term{run(lex.Term{Stems: []string{"a"}}), run(lex.Term{Stems: []string{"b"}}), run(lex.Term{Stems: []string{"1"}}), run(lex.Term{Stems: []string{"5"}})}}},
 		{"stemmed, prefix keeps the word", "sessions", lex.Query{Terms: []lex.Term{term("sessions")}}},
 		{"duplicates collapse", "user User", lex.Query{Terms: []lex.Term{term("user")}}},
 		{"phrase", `"user session" token`, lex.Query{Terms: []lex.Term{term("user", "session"), term("token")}}},
@@ -87,7 +94,7 @@ func TestParse(t *testing.T) {
 		}},
 		{"repeated filter", "kind:function kind:method user", lex.Query{Terms: []lex.Term{term("user")}, Kinds: []string{"function", "method"}}},
 		{"quoted filter value keeps case and spaces", `path:"My Dir/*.go" user`, lex.Query{Terms: []lex.Term{term("user")}, Paths: []string{"My Dir/*.go"}}},
-		{"unknown key is a term", "http:path", lex.Query{Terms: []lex.Term{term("http"), term("path")}}},
+		{"unknown key is a term", "http:path", lex.Query{Terms: []lex.Term{run(term("http")), run(term("path"))}}},
 		{"quote ends a word", `foo"bar baz"`, lex.Query{Terms: []lex.Term{term("foo"), term("bar", "baz")}}},
 	}
 	for _, tc := range testcases {
@@ -159,4 +166,14 @@ func term(toks ...string) lex.Term {
 		stems[i] = lex.Stem(tok)
 	}
 	return lex.Term{Stems: stems, Prefix: toks[len(toks)-1]}
+}
+
+func run(t lex.Term) lex.Term {
+	t.Run = true
+	return t
+}
+
+func qualifier(t lex.Term) lex.Term {
+	t.Qualifier = true
+	return t
 }
