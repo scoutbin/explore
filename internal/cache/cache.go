@@ -1,0 +1,351 @@
+// Package cache keeps the parse results of files between calls, in a directory
+// only the current user can write. Its contents are untrusted input: a file that
+// is missing, truncated, corrupt or from another version is a miss, never an
+// error. Every operation is best effort, because the cache only saves time.
+package cache
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/scoutbin/explore/internal/lang"
+	"github.com/scoutbin/explore/internal/lang/core"
+	"github.com/scoutbin/explore/internal/symbols"
+	"github.com/scoutbin/explore/internal/walk"
+)
+
+const (
+	// DefaultMaxBytes is the size above which a call prunes the cache.
+	DefaultMaxBytes = 512 << 20
+
+	// racyWindow is how long before a manifest is written a file must have
+	// changed for the manifest to be trusted about it. A file edited closer to
+	// it may share its stat with the edit that follows.
+	racyWindow = 2 * time.Second
+	// touchAfter is the age of a used file at which its modification time is
+	// renewed, which orders pruning by last use at the cost of one syscall per
+	// file and hour.
+	touchAfter = time.Hour
+	// maxFileBytes bounds what is read of one cache file.
+	maxFileBytes = 64 << 20
+)
+
+// ErrInsecure is returned by Open for a directory that others may write to.
+var ErrInsecure = errors.New("cache directory is not private to the current user")
+
+// Digest is the SHA-256 of the content of a file.
+type Digest [sha256.Size]byte
+
+// Sum returns the digest of the content data, as Lookup and Get use it.
+func Sum(data []byte) Digest { return sha256.Sum256(data) }
+
+// DefaultDir is the cache directory of the current user and operating system.
+func DefaultDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(base, "explore", "cache"), nil
+	}
+	return filepath.Join(base, "explore"), nil
+}
+
+// Build identifies this build of explore, whose extraction code decides what a
+// parse result holds.
+func Build() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	id := info.Main.Version
+	for _, s := range info.Settings {
+		if s.Key == "vcs.revision" || s.Key == "vcs.modified" {
+			id += " " + s.Value
+		}
+	}
+	return id
+}
+
+// Config selects a cache directory and the root whose manifest the cache uses.
+type Config struct {
+	Dir string
+	// Root is the absolute path of the root directory of the call.
+	Root string
+	// Build is part of every key, see Build.
+	Build string
+	// MaxBytes is the size above which Close prunes. Zero means DefaultMaxBytes.
+	MaxBytes int64
+}
+
+// Cache holds the parse results of files. A nil *Cache misses on every lookup
+// and stores nothing, which is what --no-cache needs. It is safe for concurrent
+// use. It assumes one language per ID, as the built-in languages are.
+type Cache struct {
+	cfg   Config
+	start time.Time
+
+	loadOnce sync.Once
+	loaded   manifest // read-only once loaded
+
+	mu     sync.Mutex
+	fresh  manifest // the records of this call
+	dirty  bool
+	stored bool
+	used   map[string]struct{}
+	langs  map[string][sha256.Size]byte
+}
+
+// Open creates the directory when needed and checks that it is private to the
+// current user. On a directory that is not, it returns ErrInsecure.
+func Open(cfg Config) (*Cache, error) {
+	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || insecure(info) {
+		return nil, ErrInsecure
+	}
+	if cfg.MaxBytes == 0 {
+		cfg.MaxBytes = DefaultMaxBytes
+	}
+	return &Cache{
+		cfg: cfg, start: time.Now(),
+		fresh: manifest{}, used: map[string]struct{}{}, langs: map[string][sha256.Size]byte{},
+	}, nil
+}
+
+// Lookup returns the result for f when the manifest knows its stat, without
+// reading the file.
+func (c *Cache) Lookup(l lang.Language, f walk.File) (symbols.File, bool) {
+	if c == nil {
+		return symbols.File{}, false
+	}
+	rec, ok := c.manifest()[f.Path]
+	if !ok || rec.stamp != stampOf(f) {
+		return symbols.File{}, false
+	}
+	res, ok := c.Get(l, rec.digest)
+	if ok {
+		c.mu.Lock()
+		c.fresh[f.Path] = rec
+		c.mu.Unlock()
+	}
+	return res, ok
+}
+
+// Get returns the result for content with digest d, parsed as l.
+func (c *Cache) Get(l lang.Language, d Digest) (symbols.File, bool) {
+	if c == nil {
+		return symbols.File{}, false
+	}
+	p := c.entryPath(l, d)
+	data, ok := c.read(p)
+	if !ok {
+		return symbols.File{}, false
+	}
+	res, err := decodeEntry(data)
+	return res, err == nil
+}
+
+// Put stores the result of parsing content with digest d as l.
+func (c *Cache) Put(l lang.Language, d Digest, res symbols.File) {
+	if c == nil {
+		return
+	}
+	p := c.entryPath(l, d)
+	if writeAtomic(p, encodeEntry(res)) != nil {
+		return
+	}
+	c.mu.Lock()
+	c.stored = true
+	c.used[p] = struct{}{}
+	c.mu.Unlock()
+}
+
+// Remember records that f, with the stat it has now, has content with digest d.
+// The stat must have been taken before the content was read.
+func (c *Cache) Remember(f walk.File, d Digest) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.fresh[f.Path] = record{stampOf(f), d}
+	c.dirty = true
+	c.mu.Unlock()
+}
+
+// Close writes the manifest when this call changed it and prunes the cache when
+// it is over its size cap.
+func (c *Cache) Close() {
+	if c == nil {
+		return
+	}
+	c.manifest() // loads it before the lock, which the load takes too
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.dirty {
+		c.writeManifest()
+	}
+	if c.stored {
+		c.prune()
+	}
+}
+
+func (c *Cache) manifest() manifest {
+	c.loadOnce.Do(func() {
+		p := c.manifestPath()
+		if data, ok := c.read(p); ok {
+			c.loaded, _ = decodeManifest(data)
+		}
+	})
+	return c.loaded
+}
+
+func (c *Cache) writeManifest() {
+	merged := make(manifest, len(c.loaded)+len(c.fresh))
+	for p, rec := range c.loaded {
+		merged[p] = rec
+	}
+	for p, rec := range c.fresh {
+		merged[p] = rec
+	}
+	if len(merged) > maxManifestEntries {
+		merged = c.fresh
+	}
+	cutoff := time.Now().Add(-racyWindow).UnixNano()
+	for p, rec := range merged {
+		if rec.mtime > cutoff {
+			delete(merged, p)
+		}
+	}
+	writeAtomic(c.manifestPath(), merged.encode())
+}
+
+// read returns the content of a cache file, and renews its use time when it is
+// old. A file that cannot be read in full within the bound is a miss.
+func (c *Cache) read(p string) ([]byte, bool) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
+	if err != nil || len(data) > maxFileBytes {
+		return nil, false
+	}
+	if info, err := f.Stat(); err == nil && time.Since(info.ModTime()) > touchAfter {
+		now := time.Now()
+		os.Chtimes(p, now, now)
+	}
+	c.mu.Lock()
+	c.used[p] = struct{}{}
+	c.mu.Unlock()
+	return data, true
+}
+
+func (c *Cache) manifestPath() string {
+	sum := sha256.Sum256([]byte(c.cfg.Root))
+	return filepath.Join(c.cfg.Dir, "roots", hex.EncodeToString(sum[:]))
+}
+
+// entryPath is keyed by the content, the language, its grammar and tags query
+// and this build, so a change to any of them reads as a miss.
+func (c *Cache) entryPath(l lang.Language, d Digest) string {
+	h := sha256.New()
+	version := c.langVersion(l)
+	h.Write(version[:])
+	h.Write(d[:])
+	name := hex.EncodeToString(h.Sum(nil))
+	return filepath.Join(c.cfg.Dir, "parse", name[:2], name[2:])
+}
+
+func (c *Cache) langVersion(l lang.Language) [sha256.Size]byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if v, ok := c.langs[l.ID]; ok {
+		return v
+	}
+	h := sha256.New()
+	for _, part := range [][]byte{[]byte(c.cfg.Build), []byte(l.ID), l.Wasm, l.Tags, core.Wasm} {
+		h.Write(binary.LittleEndian.AppendUint64(nil, uint64(len(part))))
+		h.Write(part)
+	}
+	v := [sha256.Size]byte(h.Sum(nil))
+	c.langs[l.ID] = v
+	return v
+}
+
+// writeAtomic makes data appear at p whole or not at all: it is written to a
+// temporary file in the same directory and renamed into place.
+func writeAtomic(p string, data []byte) error {
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), p)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
+}
+
+// prune removes the least recently used files until the cache fits its cap. It
+// leaves the files this call used and the files used since it started.
+func (c *Cache) prune() {
+	type file struct {
+		path  string
+		size  int64
+		mtime time.Time
+	}
+	var files []file
+	var total int64
+	filepath.WalkDir(c.cfg.Dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			files = append(files, file{p, info.Size(), info.ModTime()})
+			total += info.Size()
+		}
+		return nil
+	})
+	if total <= c.cfg.MaxBytes {
+		return
+	}
+	slices.SortFunc(files, func(a, b file) int { return a.mtime.Compare(b.mtime) })
+	for _, f := range files {
+		if total <= c.cfg.MaxBytes {
+			return
+		}
+		if _, used := c.used[f.path]; used || f.mtime.After(c.start) {
+			continue
+		}
+		if os.Remove(f.path) == nil {
+			total -= f.size
+		}
+	}
+}
