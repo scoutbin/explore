@@ -47,7 +47,7 @@ func runWith(t testing.TB, deps app.Deps, args ...string) result {
 		Detect: func(bool, bool) term.Mode { return term.Mode{} },
 	}
 	env.OnUsageError = app.OnUsageError(env)
-	code := spine.Run(spine.MustLoad([]byte(manifest)), env, args, app.Commands(env, deps)...)
+	code := app.Run(spine.MustLoad([]byte(manifest)), env, deps, args)
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 

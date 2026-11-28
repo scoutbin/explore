@@ -147,6 +147,25 @@ spine adds `--json`, `--no-color` and `-h`.
 - **Ranges:** a range that runs past the end of the file is cut at the last line. A range that starts past the end matches nothing.
 - **Failure:** every selector is resolved before anything is printed. A malformed selector or a missing path makes the whole call exit 2 with nothing on stdout. A hidden path gives exactly the same "no such path" error. A valid selector that matches nothing (an unknown symbol, a regex with no match, `path#Symbol` on a text file, a range past the end) is reported on stderr and skipped, and the call exits 1 only if nothing was shown.
 
+### Default command
+
+A call without a command name runs the command its arguments route to. A registered command name always wins, so a file named like a command needs `./name` or the explicit command.
+
+| Arguments                                                                        | Runs                                                                               |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| none                                                                             | `map`                                                                              |
+| one path to a file or directory in the root                                      | `outline <path>`                                                                   |
+| one `path#Symbol` or `path#Type.member`, where `path` is a file in the root      | `refs` of that name, with `Type.member` as `refs` takes it                         |
+| one `path:line`, where `path` is a file in the root                              | `refs` of the symbol defined on that line, else the innermost symbol that holds it |
+| one range selector (`path:a-b`, `path:a+n`, `path:/re/`) with a path in the root | usage error with a hint to use `explore show`                                      |
+| anything else                                                                    | `find` with all arguments joined by single spaces as the query                     |
+
+- A hidden path routes exactly like a missing one, to `find`, so the routing never shows that it exists.
+- Every token after `--` is a find query term, so `explore -- map` searches for `map`.
+- A member found by `path:line` is named `Type.member`. A line with no symbol is reported on stderr and exits 1.
+- The call accepts the flags of the commands it can route to. A flag that does not apply to the chosen command is a usage error that names the flag and the command.
+- Output is byte-identical to the explicit command with the same arguments and flags, except that JSON `command` names the routed command. Printed commands, such as continuation footers and fold markers, name the explicit command.
+
 ### Exit codes
 
 | Code | Meaning                                                               |
@@ -584,6 +603,7 @@ Output:
 - Every result carries a ref that `show` accepts unchanged and that resolves to the shown lines. For `outline`, the file header joined with a line range is such a ref. Every fold marker's command shows exactly the folded range.
 - `--json` output validates against the published schema for every command, including the error document on exit 2.
 - Exit codes follow section 4 for found, not found and error cases, for every command including `plugin test`.
+- A call without a command name gives the output of the explicit command it routes to for each row of the default command table, with a hidden path equal to a missing one, a flag that does not apply exiting 2 and every printed command naming the explicit command.
 
 Files and paths:
 

@@ -40,9 +40,7 @@ type app struct {
 	deps Deps
 }
 
-// Commands returns map, find, refs, outline and show. env supplies the streams.
-func Commands(env spine.Env, deps Deps) []*cli.Command {
-	a := &app{env: env, deps: deps}
+func (a *app) commands() []*cli.Command {
 	return []*cli.Command{
 		{
 			Name:    "map",

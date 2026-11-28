@@ -16,7 +16,7 @@ func TestParseLevelUsageErrors(t *testing.T) {
 		{"unknown flag", []string{"outline", "a.go", "--nope"}, false},
 		{"unknown flag with json", []string{"outline", "a.go", "--nope", "--json"}, true},
 		{"missing argument with json first", []string{"--json", "show"}, true},
-		{"unknown command with json", []string{"frobnicate", "--json"}, true},
+		{"unknown flag on a routed call with json", []string{"frobnicate", "--nope", "--json"}, true},
 		{"json after the end of flags is not the flag", []string{"outline", "--nope", "--", "--json"}, false},
 	}
 	for _, tc := range testcases {
