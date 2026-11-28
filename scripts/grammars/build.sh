@@ -13,7 +13,7 @@ dir=scripts/grammars
 out=.build
 oracle=test/testdata/oracle
 # Packages whose tags.scm is written by hand and is not taken from the upstream grammar.
-own=(golang python typescript javascript rust)
+own=(golang python typescript javascript rust java)
 
 is_own() {
   local pkg
