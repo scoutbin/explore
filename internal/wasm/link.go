@@ -11,8 +11,9 @@ import (
 	"github.com/tetratelabs/wazero/experimental"
 )
 
-// Link instantiates core, then links the side module for lang to it following the
+// Link instantiates core, then links the side module to it following the
 // WebAssembly dynamic-linking convention, and returns the pair as one instance.
+// symbol is the side module's grammar export, such as tree_sitter_go.
 //
 // The side module gets its data from the core allocator and its functions get
 // table slots appended to the core table. env functions come from core exports,
@@ -23,13 +24,13 @@ import (
 // symbol does not exist before the side module is instantiated and wasm offers no
 // way to fill the table afterwards without host support. Such an import is
 // reported as unresolved. Needed modules (dylink.0) are not supported either.
-func Link(ctx context.Context, rt *Runtime, core, side []byte, lang string) (*Instance, error) {
+func Link(ctx context.Context, rt *Runtime, core, side []byte, symbol string) (*Instance, error) {
 	info, err := parseSide(side)
 	if err != nil {
-		return nil, fmt.Errorf("link %s: %w", lang, err)
+		return nil, fmt.Errorf("link %s: %w", symbol, err)
 	}
 	if info.memAlign > 16 || info.tableAlign > 16 {
-		return nil, fmt.Errorf("link %s: alignment 2^%d is unsupported", lang, max(info.memAlign, info.tableAlign))
+		return nil, fmt.Errorf("link %s: alignment 2^%d is unsupported", symbol, max(info.memAlign, info.tableAlign))
 	}
 	coreModule, err := rt.compile(ctx, core)
 	if err != nil {
@@ -37,19 +38,19 @@ func Link(ctx context.Context, rt *Runtime, core, side []byte, lang string) (*In
 	}
 	sideModule, err := rt.compile(ctx, side)
 	if err != nil {
-		return nil, fmt.Errorf("compile %s: %w", lang, err)
+		return nil, fmt.Errorf("compile %s: %w", symbol, err)
 	}
 	inst, err := newInstance(ctx, rt, coreModule)
 	if err != nil {
 		return nil, err
 	}
-	if err := inst.link(ctx, rt, coreModule, sideModule, info, lang); err != nil {
-		return nil, errors.Join(fmt.Errorf("link %s: %w", lang, err), inst.Close(ctx))
+	if err := inst.link(ctx, rt, coreModule, sideModule, info, symbol); err != nil {
+		return nil, errors.Join(fmt.Errorf("link %s: %w", symbol, err), inst.Close(ctx))
 	}
 	return inst, nil
 }
 
-func (i *Instance) link(ctx context.Context, rt *Runtime, coreModule, sideModule wazero.CompiledModule, info sideInfo, lang string) error {
+func (i *Instance) link(ctx context.Context, rt *Runtime, coreModule, sideModule wazero.CompiledModule, info sideInfo, symbol string) error {
 	core := i.mods[0]
 	env, got, err := resolveImports(info.imports, coreModule, core)
 	if err != nil {
@@ -111,8 +112,7 @@ func (i *Instance) link(ctx context.Context, rt *Runtime, coreModule, sideModule
 			}
 		}
 	}
-	name := "tree_sitter_" + lang
-	return i.setLanguage(ctx, name, side.ExportedFunction(name))
+	return i.setLanguage(ctx, symbol, side.ExportedFunction(symbol))
 }
 
 // instantiateShim builds, compiles and instantiates s against the core. The

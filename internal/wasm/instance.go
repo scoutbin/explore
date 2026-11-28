@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -31,6 +32,8 @@ type Instance struct {
 	lang     uint32
 	cancel   uint32 // address of the word that stops a running parse or query
 	broken   error
+
+	parseTimeout time.Duration // zero means Parse is bounded only by its ctx
 
 	captures    uint32 // reusable output buffer for Captures, in records
 	capturesCap uint32
@@ -259,11 +262,17 @@ func (i *Instance) read(ptr, n uint32) ([]byte, error) {
 	return b, nil
 }
 
-// Parse parses src and returns the syntax tree. Close it when done.
+// Parse parses src and returns the syntax tree. Close it when done. An instance from a
+// Pool also gives up after the pool's parse timeout.
 func (i *Instance) Parse(ctx context.Context, src []byte) (*Tree, error) {
 	ptr, err := i.put(ctx, src, 0)
 	if err != nil {
 		return nil, err
+	}
+	if i.parseTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, i.parseTimeout)
+		defer cancel()
 	}
 	tree, err := i.callInterruptible(ctx, i.fn.parse, uint64(i.lang), uint64(ptr), uint64(len(src)))
 	if err != nil {

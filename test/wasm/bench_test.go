@@ -35,7 +35,7 @@ func opens(b testing.TB, lang string) opener {
 	b.Helper()
 	coreModule, side := gunzip(b, core.Wasm), sideModule(b, lang)
 	return func(ctx context.Context, rt *wasm.Runtime) (*wasm.Instance, error) {
-		return wasm.Link(ctx, rt, coreModule, side, symbol(lang))
+		return wasm.Link(ctx, rt, coreModule, side, shipped[lang].symbol)
 	}
 }
 

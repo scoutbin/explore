@@ -29,30 +29,25 @@ const oracleDir = "../testdata/oracle"
 
 var langs = []string{"go", "python", "bash", "typescript", "javascript", "rust", "java", "csharp"}
 
-var shipped = map[string][]byte{
-	"go":         golang.Wasm,
-	"python":     python.Wasm,
-	"bash":       bash.Wasm,
-	"typescript": typescript.Wasm,
-	"csharp":     csharp.Wasm,
-	"java":       java.Wasm,
-	"rust":       rust.Wasm,
-	"javascript": javascript.Wasm,
+type grammar struct {
+	wasm   []byte
+	symbol string
 }
 
-// symbols names the grammar export of a language whose export name differs from its ID.
-var symbols = map[string]string{"csharp": "c_sharp"}
-
-func symbol(lang string) string {
-	if s, ok := symbols[lang]; ok {
-		return s
-	}
-	return lang
+var shipped = map[string]grammar{
+	"go":         {golang.Wasm, golang.Symbol},
+	"python":     {python.Wasm, python.Symbol},
+	"bash":       {bash.Wasm, bash.Symbol},
+	"typescript": {typescript.Wasm, typescript.Symbol},
+	"csharp":     {csharp.Wasm, csharp.Symbol},
+	"java":       {java.Wasm, java.Symbol},
+	"rust":       {rust.Wasm, rust.Symbol},
+	"javascript": {javascript.Wasm, javascript.Symbol},
 }
 
 // link opens a fresh instance of lang: the shipped core with the shipped grammar linked to it.
 func link(ctx context.Context, t testing.TB, rt *wasm.Runtime, lang string) (*wasm.Instance, error) {
-	return wasm.Link(ctx, rt, gunzip(t, core.Wasm), sideModule(t, lang), symbol(lang))
+	return wasm.Link(ctx, rt, gunzip(t, core.Wasm), sideModule(t, lang), shipped[lang].symbol)
 }
 
 func gunzip(t testing.TB, b []byte) []byte {
@@ -70,7 +65,7 @@ func gunzip(t testing.TB, b []byte) []byte {
 
 func sideModule(t testing.TB, lang string) []byte {
 	t.Helper()
-	return gunzip(t, shipped[lang])
+	return gunzip(t, shipped[lang].wasm)
 }
 
 func newRuntime(t testing.TB, opts ...wasm.Option) *wasm.Runtime {
@@ -256,7 +251,7 @@ func TestLinkRejectsUnlinkableSideModules(t *testing.T) {
 	rt := newRuntime(t)
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := wasm.Link(context.Background(), rt, coreWasm, craftSide(tc.needed, tc.imports...), "crafted")
+			_, err := wasm.Link(context.Background(), rt, coreWasm, craftSide(tc.needed, tc.imports...), "tree_sitter_crafted")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
 			}
@@ -268,7 +263,7 @@ func TestLinkPlacesGOTFuncInTable(t *testing.T) {
 	// A core function taken by address resolves through a table slot.
 	side := craftSide(nil, craftedImport{module: "GOT.func", field: "explore_glue_version", global: true})
 	ctx := context.Background()
-	_, err := wasm.Link(ctx, newRuntime(t), gunzip(t, core.Wasm), side, "crafted")
+	_, err := wasm.Link(ctx, newRuntime(t), gunzip(t, core.Wasm), side, "tree_sitter_crafted")
 	if err == nil || !strings.Contains(err.Error(), "tree_sitter_crafted") {
 		t.Fatalf("err = %v, want a link that got as far as the missing grammar export", err)
 	}
