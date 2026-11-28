@@ -163,6 +163,20 @@ func (d Doc) render(used int) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// Report is the JSON document of a command whose results have no budget or
+// coverage, such as cache.
+func Report(command string, input Input, results ...any) ([]byte, error) {
+	var b bytes.Buffer
+	err := encode(&b, struct {
+		Schema  string `json:"schema"`
+		Command string `json:"command"`
+		Input   Input  `json:"input"`
+		Results []any  `json:"results"`
+	}{Schema, command, input, results})
+	b.WriteByte('\n')
+	return b.Bytes(), err
+}
+
 // Raw marshals v as compact JSON, for a result of a document.
 func Raw(v any) (json.RawMessage, error) {
 	var b bytes.Buffer

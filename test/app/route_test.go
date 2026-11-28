@@ -12,6 +12,7 @@ import (
 func routeFiles() files {
 	f := maps.Clone(refsFiles)
 	f["map"] = "plain text\n"
+	f["cache"] = "plain text\n"
 	return f
 }
 
@@ -26,6 +27,7 @@ func TestRouteEqualsTheExplicitCommand(t *testing.T) {
 		{"a file", []string{"a.go"}, []string{"outline", "a.go"}},
 		{"a directory", []string{"sub"}, []string{"outline", "sub"}},
 		{"a file named like a command, with ./", []string{"./map"}, []string{"outline", "./map"}},
+		{"a file named like the cache command, with ./", []string{"./cache"}, []string{"outline", "./cache"}},
 		{"a symbol", []string{"a.go#NewStore"}, []string{"refs", "NewStore"}},
 		{"a member", []string{"a.go#Store.Open"}, []string{"refs", "Store.Open"}},
 		{"a line that defines a symbol", []string{"a.go:8"}, []string{"refs", "NewStore"}},

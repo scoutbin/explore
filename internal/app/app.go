@@ -84,6 +84,12 @@ func (a *app) commands() []*cli.Command {
 			Run:  func(c *cli.Context) error { return a.finish(c, a.show(c)) },
 		},
 		{
+			Name:    "cache",
+			Summary: "Show the size of the cache or clear it",
+			Args:    []cli.Arg{{Name: "sub", Required: true, Help: "info or clear"}},
+			Run:     func(c *cli.Context) error { return a.finish(c, a.cacheCommand(c)) },
+		},
+		{
 			Name:    "outline",
 			Summary: "List the symbols of a file or directory",
 			Flags: append(commonFlags(defaultOutlineBudget),
