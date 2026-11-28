@@ -1,0 +1,464 @@
+package walk_test
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/scoutbin/explore/internal/root"
+	"github.com/scoutbin/explore/internal/walk"
+)
+
+// recorder remembers every name the walk asks the file system about.
+type recorder struct {
+	walk.FS
+	mu    sync.Mutex
+	names []string
+}
+
+func (r *recorder) note(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.names = append(r.names, name)
+}
+
+func (r *recorder) Open(name string) (fs.File, error) { r.note(name); return r.FS.Open(name) }
+func (r *recorder) ReadDir(name string) ([]fs.DirEntry, error) {
+	r.note(name)
+	return r.FS.ReadDir(name)
+}
+func (r *recorder) Stat(name string) (fs.FileInfo, error) { r.note(name); return r.FS.Stat(name) }
+func (r *recorder) Resolve(name string) (string, error)   { r.note(name); return r.FS.Resolve(name) }
+
+func (r *recorder) touched(path string) bool {
+	return slices.ContainsFunc(r.names, func(n string) bool { return n == path || strings.HasPrefix(n, path+"/") })
+}
+
+type fixture struct {
+	files map[string]string
+	// links maps a link path to its target. {outside} is a directory beside the root.
+	links map[string]string
+}
+
+func (f fixture) build(t *testing.T) (rootDir, outside string) {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootDir, outside = filepath.Join(base, "repo"), filepath.Join(base, "outside")
+	for _, d := range []string{rootDir, outside} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for p, content := range f.files {
+		full := filepath.Join(rootDir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, target := range f.links {
+		full := filepath.Join(rootDir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		target = strings.ReplaceAll(target, "{outside}", outside)
+		if err := os.Symlink(target, full); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	return rootDir, outside
+}
+
+func run(t *testing.T, fx fixture, o walk.Options) (walk.Result, *recorder, error) {
+	t.Helper()
+	dir, _ := fx.build(t)
+	r, err := root.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	osfs, err := walk.NewOSFS(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { osfs.Close() })
+	rec := &recorder{FS: osfs}
+	res, err := walk.Walk(r, rec, o)
+	return res, rec, err
+}
+
+func paths(files []walk.File) []string {
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = f.Path
+	}
+	return out
+}
+
+// Credential-like names are built here so no fixture is a literal secret file.
+var (
+	envFile  = "." + "env"
+	pemFile  = "server." + "pem"
+	awsDir   = "." + "aws"
+	sshDir   = "." + "ssh"
+	hideFile = "." + "exploreignore"
+)
+
+func TestWalk(t *testing.T) {
+	bigFile := strings.Repeat("a\n", 600_000)
+	longLine := "var a = '" + strings.Repeat("x", 5000) + "';\n"
+	utf16 := "\xff\xfeh\x00i\x00"
+
+	mixed := fixture{
+		files: map[string]string{
+			".gitignore":            "ignored/\n*.log\n",
+			"a.go":                  "package a\n",
+			"b.md":                  "# title\n",
+			"c.png":                 "not really a png",
+			"d.dat":                 "a\x00b",
+			"big.txt":               bigFile,
+			"u16.txt":               utf16,
+			"min.js":                longLine,
+			"ignored/x.go":          "package x\n",
+			"y.log":                 "log\n",
+			"node_modules/p/i.js":   "x\n",
+			"dist/o.js":             "x\n",
+			"sub/.git":              "gitdir: ../.git/modules/sub\n",
+			"sub/s.go":              "package s\n",
+			envFile:                 "TOKEN=1\n",
+			sshDir + "/config":      "Host\n",
+			hideFile:                "secret.txt\n",
+			"secret.txt":            "s\n",
+			"scripts/run":           "#!/usr/bin/env bash\necho hi\n",
+			"nested/deeper/code.go": "package d\n",
+		},
+		links: map[string]string{
+			"link.go":   "a.go",
+			"out.txt":   "{outside}/secret.txt",
+			"dirlink":   "nested",
+			"dangling":  "missing.txt",
+			"to-secret": "secret.txt",
+		},
+	}
+
+	testcases := []struct {
+		name      string
+		fx        fixture
+		opts      walk.Options
+		want      []string
+		cov       walk.Coverage
+		untouched []string
+		wantErr   bool
+	}{
+		{
+			name: "mixed fixture",
+			fx:   mixed,
+			want: []string{".gitignore", "a.go", "b.md", "link.go", "nested/deeper/code.go", "scripts/run"},
+			cov: walk.Coverage{
+				Scanned:     6,
+				Skipped:     walk.Skipped{Size: 1, LongLines: 1, Encoding: 1},
+				NotSearched: walk.NotSearched{Ignored: 2, Dependency: 2, NestedRepo: 1},
+			},
+			untouched: []string{envFile, sshDir, "secret.txt", hideFile},
+		},
+		{
+			name: "scope naming a dependency directory",
+			fx:   mixed,
+			opts: walk.Options{Scope: []string{"node_modules/p"}},
+			want: []string{"node_modules/p/i.js"},
+			cov:  walk.Coverage{Scanned: 1},
+		},
+		{
+			name: "scope naming an ignored directory",
+			fx:   mixed,
+			opts: walk.Options{Scope: []string{"ignored"}},
+			want: []string{"ignored/x.go"},
+			cov:  walk.Coverage{Scanned: 1},
+		},
+		{
+			name: "scope naming an ignored file",
+			fx:   mixed,
+			opts: walk.Options{Scope: []string{"y.log"}},
+			want: []string{"y.log"},
+			cov:  walk.Coverage{Scanned: 1},
+		},
+		{
+			name: "scope naming a nested repository",
+			fx:   mixed,
+			opts: walk.Options{Scope: []string{"sub"}},
+			want: []string{"sub/s.go"},
+			cov:  walk.Coverage{Scanned: 1},
+		},
+		{
+			name: "scope paths together with the root",
+			fx:   mixed,
+			opts: walk.Options{Scope: []string{"", "dist", "node_modules/p"}},
+			want: []string{".gitignore", "a.go", "b.md", "dist/o.js", "link.go", "nested/deeper/code.go", "node_modules/p/i.js", "scripts/run"},
+			cov: walk.Coverage{
+				Scanned:     8,
+				Skipped:     walk.Skipped{Size: 1, LongLines: 1, Encoding: 1},
+				NotSearched: walk.NotSearched{Ignored: 2, Dependency: 2, NestedRepo: 1},
+			},
+		},
+		{
+			name: "include does not admit ignored or dependency paths",
+			fx:   mixed,
+			opts: walk.Options{Include: []string{"*.go", "*.js", "*.log", "*.md"}},
+			want: []string{"a.go", "b.md", "link.go", "nested/deeper/code.go"},
+			cov: walk.Coverage{
+				Scanned:     4,
+				Skipped:     walk.Skipped{LongLines: 1},
+				NotSearched: walk.NotSearched{Ignored: 2, Dependency: 2, NestedRepo: 1},
+			},
+		},
+		{
+			name: "exclude prunes before counting",
+			fx:   mixed,
+			opts: walk.Options{Exclude: []string{"*.md", "nested/", "dist/", "ignored/", "sub/", "node_modules/", "*.log"}},
+			want: []string{".gitignore", "a.go", "link.go", "scripts/run"},
+			cov: walk.Coverage{
+				Scanned: 4,
+				Skipped: walk.Skipped{Size: 1, LongLines: 1, Encoding: 1},
+			},
+		},
+		{
+			name: "a negation cannot reveal ignored paths by default",
+			fx: fixture{files: map[string]string{
+				".gitignore": "*.out\n!keep.out\n",
+				"a.txt":      "a\n",
+				"keep.out":   "k\n",
+				"drop.out":   "d\n",
+			}},
+			want: []string{".gitignore", "a.txt", "keep.out"},
+			cov:  walk.Coverage{Scanned: 3, NotSearched: walk.NotSearched{Ignored: 1}},
+		},
+		{
+			name: "info exclude then gitignore then ignore, last match wins",
+			fx: fixture{files: map[string]string{
+				".gitignore": "*.gen\n",
+				".ignore":    "!b.gen\n",
+				"a.gen":      "a\n",
+				"b.gen":      "b\n",
+			}},
+			want: []string{".gitignore", ".ignore", "b.gen"},
+			cov:  walk.Coverage{Scanned: 3, NotSearched: walk.NotSearched{Ignored: 1}},
+		},
+		{
+			name: "exploreignore cannot be undone by a bang line or a nested file",
+			fx: fixture{files: map[string]string{
+				hideFile:                  "*.sec\n" + envFile + "\n!" + envFile + "\nprivate/\n!private/ok.txt\n",
+				"sub/" + hideFile:         "!x.sec\n!" + pemFile + "\n",
+				"sub/x.sec":               "x\n",
+				"sub/" + pemFile:          "x\n",
+				"root.sec":                "r\n",
+				envFile:                   "A=1\n",
+				"private/ok.txt":          "ok\n",
+				"private/deep/also.txt":   "also\n",
+				"sub/visible.txt":         "v\n",
+				"visible.txt":             "v\n",
+				"nested/" + envFile:       "A=1\n",
+				"nested/other.sec":        "x\n",
+				"nested/deep/" + pemFile:  "x\n",
+				"nested/deep/visible.txt": "v\n",
+			}},
+			want:      []string{"nested/deep/visible.txt", "sub/visible.txt", "visible.txt"},
+			cov:       walk.Coverage{Scanned: 3},
+			untouched: []string{"sub/x.sec", "sub/" + pemFile, "root.sec", envFile, "private", "nested/" + envFile, "nested/other.sec", "nested/deep/" + pemFile, hideFile, "sub/" + hideFile},
+		},
+		{
+			name: "scope naming a hidden path gives nothing",
+			fx: fixture{files: map[string]string{
+				hideFile:         "hide/\n",
+				"hide/a.txt":     "a\n",
+				awsDir + "/a":    "a\n",
+				pemFile:          "x\n",
+				"keep/ok.txt":    "ok\n",
+				"hide/sub/b.txt": "b\n",
+			}},
+			opts:      walk.Options{Scope: []string{"hide", "hide/sub/b.txt", awsDir, pemFile, awsDir + "/a"}},
+			want:      nil,
+			cov:       walk.Coverage{},
+			untouched: []string{"hide", awsDir, pemFile},
+		},
+		{
+			name: "hidden directories are not listed or read",
+			fx: fixture{files: map[string]string{
+				awsDir + "/config":       "x\n",
+				awsDir + "/sub/deep.txt": "x\n",
+				"a.txt":                  "a\n",
+			}},
+			want:      []string{"a.txt"},
+			cov:       walk.Coverage{Scanned: 1},
+			untouched: []string{awsDir},
+		},
+		{
+			name: "symlinks: file inside is listed under the link, outside is not followed, hidden target is not read",
+			fx: fixture{
+				files: map[string]string{
+					"real/code.go":   "package r\n",
+					envFile:          "T=1\n",
+					hideFile:         "hid/\n",
+					"hid/inside.txt": "x\n",
+				},
+				links: map[string]string{
+					"alias.go":           "real/code.go",
+					"zz/deep/alias.go":   "../../real/code.go",
+					"outside.txt":        "{outside}/secret.txt",
+					"to-env":             envFile,
+					"to-hid":             "hid/inside.txt",
+					"to-real-dir":        "real",
+					"loop-a":             "loop-b",
+					"loop-b":             "loop-a",
+					"missing":            "nowhere",
+					"real/outside-alias": "../../outside/secret.txt",
+				},
+			},
+			want:      []string{"alias.go", "real/code.go", "zz/deep/alias.go"},
+			cov:       walk.Coverage{Scanned: 3},
+			untouched: []string{envFile, "hid/inside.txt", "hid"},
+		},
+		{
+			name: "scope naming a symlinked file lists it under its resolved path",
+			fx: fixture{
+				files: map[string]string{"real/code.go": "package r\n"},
+				links: map[string]string{"alias.go": "real/code.go"},
+			},
+			opts: walk.Options{Scope: []string{"real/code.go"}},
+			want: []string{"real/code.go"},
+			cov:  walk.Coverage{Scanned: 1},
+		},
+		{
+			name: "byte order of paths",
+			fx: fixture{files: map[string]string{
+				"a.txt": "x\n", "a/b.txt": "x\n", "a-b.txt": "x\n", "a0.txt": "x\n", "B.txt": "x\n", "a/a/c.txt": "x\n", "a/a.txt": "x\n",
+			}},
+			want: []string{"B.txt", "a-b.txt", "a.txt", "a/a.txt", "a/a/c.txt", "a/b.txt", "a0.txt"},
+			cov:  walk.Coverage{Scanned: 7},
+		},
+		{
+			name: "languages and text tier",
+			fx: fixture{files: map[string]string{
+				"a.go": "package a\n", "b.yaml": "k: v\n", "run": "#!/bin/sh\necho\n", "plain": "text\n",
+			}},
+			want: []string{"a.go", "b.yaml", "plain", "run"},
+			cov:  walk.Coverage{Scanned: 4},
+		},
+		{
+			name: "file cap is reached",
+			fx: fixture{files: map[string]string{
+				"a": "x\n", "b": "x\n", "c": "x\n", "d": "x\n", "e": "x\n",
+			}},
+			opts: walk.Options{MaxFiles: 3},
+			want: []string{"a", "b", "c"},
+			cov:  walk.Coverage{Scanned: 3, Truncated: true},
+		},
+		{
+			name: "file cap is met exactly",
+			fx:   fixture{files: map[string]string{"a": "x\n", "b": "x\n", "c": "x\n"}},
+			opts: walk.Options{MaxFiles: 3},
+			want: []string{"a", "b", "c"},
+			cov:  walk.Coverage{Scanned: 3},
+		},
+		{
+			name: "a symlinked ignore file fails the walk",
+			fx: fixture{
+				files: map[string]string{"real-ignore": "*\n", "a.txt": "a\n"},
+				links: map[string]string{".gitignore": "real-ignore"},
+			},
+			wantErr: true,
+		},
+		{
+			name:    "a scope outside the root fails the walk",
+			fx:      fixture{files: map[string]string{"a.txt": "a\n"}},
+			opts:    walk.Options{Scope: []string{"../outside"}},
+			wantErr: true,
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, rec, err := run(t, tc.fx, tc.opts)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("want an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := paths(res.Files); !slices.Equal(got, tc.want) {
+				t.Errorf("files\n got  %q\n want %q", got, tc.want)
+			}
+			if res.Coverage != tc.cov {
+				t.Errorf("coverage\n got  %+v\n want %+v", res.Coverage, tc.cov)
+			}
+			for _, p := range tc.untouched {
+				if rec.touched(p) {
+					t.Errorf("%s was touched: %q", p, rec.names)
+				}
+			}
+		})
+	}
+}
+
+func TestFileFields(t *testing.T) {
+	fx := fixture{files: map[string]string{"a.go": "package a\n", "run": "#!/usr/bin/env python3\n", "n.txt": "hello"}}
+	res, _, err := run(t, fx, walk.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testcases := []struct {
+		path, lang string
+		size       int64
+	}{
+		{"a.go", "go", 10},
+		{"n.txt", "", 5},
+		{"run", "python", 23},
+	}
+	for i, tc := range testcases {
+		f := res.Files[i]
+		if f.Path != tc.path || f.Lang != tc.lang || f.Size != tc.size {
+			t.Errorf("%s: got path %q lang %q size %d", tc.path, f.Path, f.Lang, f.Size)
+		}
+		if f.ModTime == 0 {
+			t.Errorf("%s: no modification time", tc.path)
+		}
+	}
+}
+
+func TestDeterministic(t *testing.T) {
+	files := map[string]string{}
+	for _, d := range []string{"a", "b", "a.b", "a-b", "c/d", "c/e/f"} {
+		for _, n := range []string{"1.txt", "2.go", "10.md"} {
+			files[d+"/"+n] = "x\n"
+		}
+	}
+	fx := fixture{files: files}
+	first, _, err := run(t, fx, walk.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.IsSortedFunc(first.Files, func(a, b walk.File) int { return strings.Compare(a.Path, b.Path) }) {
+		t.Fatalf("not in byte order: %q", paths(first.Files))
+	}
+	for range 3 {
+		again, _, err := run(t, fx, walk.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(paths(first.Files), paths(again.Files)) {
+			t.Fatalf("order changed:\n%q\n%q", paths(first.Files), paths(again.Files))
+		}
+	}
+}
