@@ -90,7 +90,13 @@ func TestEmbeddedModulesMatchLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != len(testcases) {
-		t.Errorf("%s has %d packages, want %d", langDir, len(entries), len(testcases))
+	packages := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			packages++
+		}
+	}
+	if packages != len(testcases) {
+		t.Errorf("%s has %d packages, want %d", langDir, packages, len(testcases))
 	}
 }
