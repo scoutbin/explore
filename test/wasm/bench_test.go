@@ -9,6 +9,7 @@ import (
 
 	"github.com/scoutbin/explore/internal/lang/bash"
 	"github.com/scoutbin/explore/internal/lang/core"
+	"github.com/scoutbin/explore/internal/lang/csharp"
 	"github.com/scoutbin/explore/internal/lang/golang"
 	"github.com/scoutbin/explore/internal/lang/java"
 	"github.com/scoutbin/explore/internal/lang/javascript"
@@ -34,7 +35,7 @@ func opens(b testing.TB, lang string) opener {
 	b.Helper()
 	coreModule, side := gunzip(b, core.Wasm), sideModule(b, lang)
 	return func(ctx context.Context, rt *wasm.Runtime) (*wasm.Instance, error) {
-		return wasm.Link(ctx, rt, coreModule, side, lang)
+		return wasm.Link(ctx, rt, coreModule, side, symbol(lang))
 	}
 }
 
@@ -290,7 +291,7 @@ func errJoin(errs ...error) error {
 
 // BenchmarkGunzip is the time to unpack the core and the shipped grammars.
 func BenchmarkGunzip(b *testing.B) {
-	archives := [][]byte{core.Wasm, golang.Wasm, python.Wasm, bash.Wasm, typescript.Wasm, javascript.Wasm, rust.Wasm, java.Wasm}
+	archives := [][]byte{core.Wasm, golang.Wasm, python.Wasm, bash.Wasm, typescript.Wasm, javascript.Wasm, rust.Wasm, java.Wasm, csharp.Wasm}
 	var compressed, raw int
 	for _, a := range archives {
 		compressed += len(a)

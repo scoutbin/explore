@@ -15,6 +15,7 @@ import (
 
 	"github.com/scoutbin/explore/internal/lang/bash"
 	"github.com/scoutbin/explore/internal/lang/core"
+	"github.com/scoutbin/explore/internal/lang/csharp"
 	"github.com/scoutbin/explore/internal/lang/golang"
 	"github.com/scoutbin/explore/internal/lang/java"
 	"github.com/scoutbin/explore/internal/lang/javascript"
@@ -26,21 +27,32 @@ import (
 
 const oracleDir = "../testdata/oracle"
 
-var langs = []string{"go", "python", "bash", "typescript", "javascript", "rust", "java"}
+var langs = []string{"go", "python", "bash", "typescript", "javascript", "rust", "java", "csharp"}
 
 var shipped = map[string][]byte{
 	"go":         golang.Wasm,
 	"python":     python.Wasm,
 	"bash":       bash.Wasm,
 	"typescript": typescript.Wasm,
+	"csharp":     csharp.Wasm,
 	"java":       java.Wasm,
 	"rust":       rust.Wasm,
 	"javascript": javascript.Wasm,
 }
 
+// symbols names the grammar export of a language whose export name differs from its ID.
+var symbols = map[string]string{"csharp": "c_sharp"}
+
+func symbol(lang string) string {
+	if s, ok := symbols[lang]; ok {
+		return s
+	}
+	return lang
+}
+
 // link opens a fresh instance of lang: the shipped core with the shipped grammar linked to it.
 func link(ctx context.Context, t testing.TB, rt *wasm.Runtime, lang string) (*wasm.Instance, error) {
-	return wasm.Link(ctx, rt, gunzip(t, core.Wasm), sideModule(t, lang), lang)
+	return wasm.Link(ctx, rt, gunzip(t, core.Wasm), sideModule(t, lang), symbol(lang))
 }
 
 func gunzip(t testing.TB, b []byte) []byte {

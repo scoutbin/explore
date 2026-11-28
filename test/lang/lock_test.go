@@ -11,6 +11,7 @@ import (
 
 	"github.com/scoutbin/explore/internal/lang/bash"
 	"github.com/scoutbin/explore/internal/lang/core"
+	"github.com/scoutbin/explore/internal/lang/csharp"
 	"github.com/scoutbin/explore/internal/lang/golang"
 	"github.com/scoutbin/explore/internal/lang/java"
 	"github.com/scoutbin/explore/internal/lang/javascript"
@@ -60,6 +61,7 @@ func TestEmbeddedModulesMatchLock(t *testing.T) {
 		{rust.ID, rust.Wasm},
 		{javascript.ID, javascript.Wasm},
 		{java.ID, java.Wasm},
+		{csharp.ID, csharp.Wasm},
 	}
 	locked := lockedHashes(t)
 	for _, tc := range testcases {

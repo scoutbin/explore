@@ -14,4 +14,5 @@ typescript https://github.com/tree-sitter/tree-sitter-typescript f975a621f4e7f53
 javascript https://github.com/tree-sitter/tree-sitter-javascript 44c892e0be055ac465d5eeddae6d3e194424e7de v0.25.0 f70c1215f015a40ed7c58a824cc20a03fc9b7e1356718e756b523b3e471cf941
 rust https://github.com/tree-sitter/tree-sitter-rust 77a3747266f4d621d0757825e6b11edcbf991ca5 v0.24.2 1c385e89598111f8ceb061d483d51e7acc0e02b78d862fc0b8cc7ca1f9f67399
 java https://github.com/tree-sitter/tree-sitter-java 94703d5a6bed02b98e438d7cad1136c01a60ba2c v0.23.5 7b81d05f3850fd6fd0cc299db258feba94cc231413f651a357f9f3752c6d4828
+csharp https://github.com/tree-sitter/tree-sitter-c-sharp d4bbe18103c3380c6454085e589d2610938da142 v0.24.0 3701ff03f495e32179882cc3164afb6595b70657561b297bd6cfc6bdde450773
 tags-base typescript https://github.com/tree-sitter/tree-sitter-javascript 44c892e0be055ac465d5eeddae6d3e194424e7de v0.25.0
