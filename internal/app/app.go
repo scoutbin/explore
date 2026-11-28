@@ -40,7 +40,7 @@ type app struct {
 	deps Deps
 }
 
-// Commands returns find, outline and show. env supplies the streams.
+// Commands returns find, refs, outline and show. env supplies the streams.
 func Commands(env spine.Env, deps Deps) []*cli.Command {
 	a := &app{env: env, deps: deps}
 	return []*cli.Command{
@@ -57,6 +57,16 @@ func Commands(env spine.Env, deps Deps) []*cli.Command {
 				{Name: "path", Variadic: true, Help: "Files or directories to search, relative to the root"},
 			},
 			Run: func(c *cli.Context) error { return a.finish(c, a.find(c)) },
+		},
+		{
+			Name:    "refs",
+			Summary: "Find where a symbol is used",
+			Flags:   slices.Concat(commonFlags(defaultRefsBudget), filterFlags(), pagingFlags(defaultRefsLimit)),
+			Args: []cli.Arg{
+				{Name: "symbol", Required: true, Help: "A name, or Type.member to name a member"},
+				{Name: "path", Variadic: true, Help: "Files or directories to search, relative to the root"},
+			},
+			Run: func(c *cli.Context) error { return a.finish(c, a.refs(c)) },
 		},
 		{
 			Name:    "show",
