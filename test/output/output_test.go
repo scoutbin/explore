@@ -113,9 +113,19 @@ func TestSymbolText(t *testing.T) {
 			wantLabel: "variable x", wantDecl: "variable x: number = 3",
 		},
 		{
-			name:      "signature that needs a space",
-			sym:       output.Symbol{Name: "State", Kind: "type", Signature: "int"},
+			name:      "signature after whitespace",
+			sym:       output.Symbol{Name: "State", Kind: "type", Signature: "int", Spaced: true},
 			wantLabel: "type State", wantDecl: "type State int",
+		},
+		{
+			name:      "bracket after whitespace keeps the space",
+			sym:       output.Symbol{Name: "syms", Kind: "field", Container: "source", Signature: "[]symbols.Symbol", Spaced: true},
+			wantLabel: "field source.syms", wantDecl: "field source.syms []symbols.Symbol",
+		},
+		{
+			name:      "type parameters follow the name",
+			sym:       output.Symbol{Name: "Map", Kind: "function", Signature: "[T any](x T) T"},
+			wantLabel: "function Map", wantDecl: "function Map[T any](x T) T",
 		},
 		{
 			name:      "the tag replaces other",

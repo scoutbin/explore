@@ -1,10 +1,10 @@
 partial: false
 
 symbols:
-10-10 constant MAX_SESSIONS exported=true body=- sig="= 8" doc=""
+10-10 constant MAX_SESSIONS exported=true body=- sig=" = 8" doc=""
 11-11 variable default_ttl exported=true body=- sig=": int = 24 * 60" doc=""
-12-12 variable _registry exported=false body=- sig="= {}" doc=""
-15-15 type Handle exported=true body=- sig="= int" doc=""
+12-12 variable _registry exported=false body=- sig=" = {}" doc=""
+15-15 type Handle exported=true body=- sig=" = int" doc=""
 18-23 function helper exported=true body=18 sig="(x, y=2)" doc="Add y to x.\n\nUsed by tests only."
 26-27 function fetch exported=true body=26 sig="(url: str) -> bytes" doc=""
 30-30 function one_liner exported=true body=30 sig="()" doc=""
@@ -13,9 +13,9 @@ symbols:
 40-44 function decorated exported=true body=42 sig="(a, b) -> int" doc="Decorated docstring."
 47-48 class Base exported=true body=47 sig="(object)" doc=""
 51-82 class Store exported=true body=51 sig="(Base, metaclass=Meta)" doc="A store of sessions.\n\nIt holds them in memory."
-57-57 constant Store.LIMIT exported=true body=- sig="= 10" doc=""
+57-57 constant Store.LIMIT exported=true body=- sig=" = 10" doc=""
 58-58 field Store.name exported=true body=- sig=": str = \"store\"" doc=""
-59-59 field Store.count exported=true body=- sig="= 0" doc=""
+59-59 field Store.count exported=true body=- sig=" = 0" doc=""
 61-63 method Store.__init__ exported=false body=61 sig="(self, db)" doc=""
 65-66 method Store.create exported=true body=65 sig="(self, user) -> \"Session\"" doc=""
 68-71 method Store.size exported=true body=69 sig="(self)" doc="Number of sessions."

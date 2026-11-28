@@ -38,7 +38,8 @@ func newRuntime(t testing.TB) *wasm.Runtime {
 }
 
 // render writes one line per symbol, reference and import, with every field the query
-// decides, so a wrong capture shows up in the diff.
+// decides, so a wrong capture shows up in the diff. A signature that follows
+// whitespace in the source starts with a space.
 func render(f symbols.File) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "partial: %v\n\nsymbols:\n", f.Partial)
@@ -55,7 +56,11 @@ func render(f symbols.File) string {
 		if s.BodyLine > 0 {
 			body = fmt.Sprint(s.BodyLine)
 		}
-		fmt.Fprintf(&b, "%d-%d %s %s exported=%v body=%s sig=%q doc=%q\n", s.StartLine, s.EndLine, kind, name, s.Exported, body, s.Signature, docPrefix(s.Doc))
+		sig := s.Signature
+		if s.Spaced {
+			sig = " " + sig
+		}
+		fmt.Fprintf(&b, "%d-%d %s %s exported=%v body=%s sig=%q doc=%q\n", s.StartLine, s.EndLine, kind, name, s.Exported, body, sig, docPrefix(s.Doc))
 	}
 	b.WriteString("\nimports:\n")
 	for _, i := range f.Imports {

@@ -297,7 +297,7 @@ func fileCount(n int) string {
 func symbolOf(s *symbols.Symbol) output.Symbol {
 	return output.Symbol{
 		Name: s.Name, Kind: s.Kind.String(), Tag: s.Tag, Container: s.Container,
-		Signature: s.Signature, Exported: s.Exported,
+		Signature: s.Signature, Spaced: s.Spaced, Exported: s.Exported,
 	}
 }
 

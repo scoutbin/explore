@@ -1,6 +1,7 @@
 package symbols_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -166,6 +167,55 @@ func TestFallbackSignatureSkipsSiblingNames(t *testing.T) {
 				if got[name] != want {
 					t.Errorf("%s signature = %q, want %q", name, got[name], want)
 				}
+			}
+		})
+	}
+}
+
+func TestSignatureGap(t *testing.T) {
+	type sig struct {
+		text   string
+		spaced bool
+	}
+	testcases := []struct {
+		name string
+		lang string
+		tags string
+		src  string
+		want map[string]sig
+	}{
+		{"go aligned field", "go", `(field_declaration name: (field_identifier) @name) @definition.field`,
+			"package p\ntype S struct {\n\tsyms  []int\n\tid  string\n}\n",
+			map[string]sig{"syms": {"[]int", true}, "id": {"string", true}}},
+		{"go generic function", "go", `(function_declaration name: (identifier) @name body: (block) @body) @definition.function`,
+			"package p\nfunc Map[T any](x T) T { return x }\nfunc Plain (x int) {}\n",
+			map[string]sig{"Map": {"[T any](x T) T", false}, "Plain": {"(x int)", true}}},
+		{"go method", "go", `(method_declaration name: (field_identifier) @name body: (block) @body) @definition.method`,
+			"package p\nfunc (s *S) Open() error { return nil }\n",
+			map[string]sig{"Open": {"() error", false}}},
+		{"go types with brackets", "go", `(type_spec name: (type_identifier) @name) @definition.type`,
+			"package p\ntype Pair[K comparable, V any] struct{}\ntype List []int\n",
+			map[string]sig{"Pair": {"[K comparable, V any] struct{}", false}, "List": {"[]int", true}}},
+		{"typescript generic function", "typescript", `(function_declaration name: (identifier) @name body: (statement_block) @body) @definition.function`,
+			"function id<T>(x: T): T { return x }\nfunction spaced <T>(x: T) {}\n",
+			map[string]sig{"id": {"<T>(x: T): T", false}, "spaced": {"<T>(x: T)", true}}},
+		{"typescript type alias", "typescript", `(type_alias_declaration name: (type_identifier) @name) @definition.type`,
+			"type Box<T> = T[];\ntype Xs  = number[];\n",
+			map[string]sig{"Box": {"<T> = T[];", false}, "Xs": {"= number[];", true}}},
+		{"rust generic function", "rust", `(function_item name: (identifier) @name body: (block) @body) @definition.function`,
+			"fn id<T>(x: T) -> T { x }\nfn spaced <T>(x: T) {}\n",
+			map[string]sig{"id": {"<T>(x: T) -> T", false}, "spaced": {"<T>(x: T)", true}}},
+	}
+	rt := newRuntime(t)
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := extract(t, rt, withTags(t, tc.lang, tc.tags), []byte(tc.src))
+			got := map[string]sig{}
+			for _, s := range f.Symbols {
+				got[s.Name] = sig{s.Signature, s.Spaced}
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("signatures = %v, want %v", got, tc.want)
 			}
 		})
 	}

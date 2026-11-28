@@ -197,7 +197,7 @@ Text output is for reading. Its layout may change in a minor release. Programs u
 
 - Every result starts with its ref, except `outline` symbol lines (section 2).
 - A marker in square brackets follows the ref only when it adds information: `[partial]`, `[text]`, `[fuzzy]` (typo or prefix match), `[token]` (a `refs` match by identifier token, not by reference capture) and `[plugin:<name>]`. Exact matches in parsed files have no marker.
-- Symbols are shown as `<kind> <Container.Name><signature>`, the same for every language.
+- Symbols are shown as `<kind> <Container.Name><signature>`, the same for every language. One space comes before the signature when the source has whitespace between the name and the signature, and none otherwise, so `syms  []T` shows as `syms []T` and `Map[T any](x T)` stays as it is. The JSON `signature` has no leading space.
 - Excerpt lines start with the line number and a tab. Lines that start with `-- ` are explore's own: fold markers and footers. The two can never be confused, because content lines always start with a digit.
 - Footers come last, in this order: the omitted line (`-- 12 more: <command>`), then the coverage line.
 - Control characters and escape sequences in content and paths are escaped.

@@ -39,7 +39,7 @@ func open(t testing.TB, dir, build string) *cache.Cache {
 func sample() symbols.File {
 	return symbols.File{
 		Symbols: []symbols.Symbol{
-			{Kind: symbols.Class, Name: "Store", Signature: "struct", Exported: true, Doc: "Store keeps sessions.", StartLine: 3, EndLine: 9, BodyLine: 3},
+			{Kind: symbols.Class, Name: "Store", Signature: "struct", Spaced: true, Exported: true, Doc: "Store keeps sessions.", StartLine: 3, EndLine: 9, BodyLine: 3},
 			{Kind: symbols.Other, Tag: "macro", Name: "open", Container: "Store", StartLine: 5, EndLine: 5},
 		},
 		References: []symbols.Reference{{Kind: "call", Name: "open", Line: 12}},

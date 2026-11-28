@@ -33,7 +33,10 @@ type Symbol struct {
 	Tag       string `json:"tag,omitempty"`
 	Container string `json:"container,omitempty"`
 	Signature string `json:"signature,omitempty"`
-	Exported  bool   `json:"exported"`
+	// Spaced is set when the source has whitespace between the name and the
+	// signature. It is not part of the JSON form.
+	Spaced   bool `json:"-"`
+	Exported bool `json:"exported"`
 }
 
 // Label is "<kind> <Container.Name>", with the tag in place of kind other.
@@ -49,17 +52,16 @@ func (s Symbol) Label() string {
 	return kind + " " + name
 }
 
-// Declaration is Label followed by the signature. The signature follows the
-// name directly when it starts with a bracket or a colon, and after a space
-// otherwise.
+// Declaration is Label followed by the signature, with one space between them
+// when the source has whitespace there and none otherwise.
 func (s Symbol) Declaration() string {
-	if s.Signature == "" {
+	switch {
+	case s.Signature == "":
 		return s.Label()
+	case s.Spaced:
+		return s.Label() + " " + s.Signature
 	}
-	if strings.ContainsRune("([<:,;", rune(s.Signature[0])) {
-		return s.Label() + s.Signature
-	}
-	return s.Label() + " " + s.Signature
+	return s.Label() + s.Signature
 }
 
 // Excerpt is one line of file content: its number, a tab and the escaped text.

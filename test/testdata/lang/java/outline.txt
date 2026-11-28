@@ -2,8 +2,8 @@ partial: false
 
 symbols:
 9-48 class Store exported=true body=10 sig="<T> extends Base implements Closeable" doc="Store keeps the sessions of a service."
-12-12 field Store.MAX exported=true body=- sig="= 8;" doc="MAX caps the sessions."
-13-13 field Store.cache exported=false body=- sig="= new HashMap<>();" doc=""
+12-12 field Store.MAX exported=true body=- sig=" = 8;" doc="MAX caps the sessions."
+13-13 field Store.cache exported=false body=- sig=" = new HashMap<>();" doc=""
 14-14 field Store.hits exported=true body=- sig=";" doc=""
 14-14 field Store.misses exported=true body=- sig=";" doc=""
 15-15 field Store.label exported=false body=- sig=";" doc=""
@@ -15,7 +15,7 @@ symbols:
 39-41 class Store.Inner exported=true body=39 sig="" doc="Inner is nested."
 40-40 field Inner.depth exported=false body=- sig=";" doc=""
 43-47 interface Store.Visitor exported=true body=43 sig="" doc=""
-44-44 constant Visitor.LIMIT exported=true body=- sig="= 3;" doc=""
+44-44 constant Visitor.LIMIT exported=true body=- sig=" = 3;" doc=""
 45-45 method Visitor.visit exported=true body=- sig="(Store<?> store);" doc=""
 46-46 method Visitor.done exported=true body=46 sig="()" doc=""
 50-58 class Point exported=true body=50 sig="(int x, int y) implements Shape" doc=""
@@ -27,7 +27,7 @@ symbols:
 62-62 method Shape.area exported=true body=- sig="();" doc=""
 65-67 interface Marker exported=false body=65 sig="" doc=""
 66-66 method Marker.value exported=true body=- sig="();" doc=""
-69-87 enum Color exported=true body=69 sig="implements Shape" doc=""
+69-87 enum Color exported=true body=69 sig=" implements Shape" doc=""
 70-70 constant Color.RED exported=false body=- sig="(1)," doc=""
 71-76 constant Color.GREEN exported=false body=71 sig="(2)" doc=""
 72-75 method GREEN.area exported=true body=73 sig="()" doc=""

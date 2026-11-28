@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/scoutbin/explore/internal/lang"
@@ -62,6 +63,9 @@ type Symbol struct {
 	Name      string
 	Container string
 	Signature string
+	// Spaced is set when the source has whitespace between the name and the
+	// signature, which Signature itself leaves out.
+	Spaced    bool
 	Exported  bool
 	Doc       string
 	StartLine int
@@ -334,7 +338,7 @@ func (b *builder) symbol(d *definition) Symbol {
 	if d.body != nil {
 		s.BodyLine = int(d.body.startRow) + 1
 	}
-	s.Signature = b.signature(d)
+	s.Signature, s.Spaced = b.signature(d)
 	s.Exported = d.exported || b.exported(d, s.Name)
 	s.Doc = b.doc(d, s.StartLine)
 	return s
@@ -346,8 +350,9 @@ var siblingNames = regexp.MustCompile(`^(?:[ \t]*,[ \t]*[\p{L}_][\p{L}\p{N}_]*)+
 
 // signature is the text from the end of the name to the start of the body, or to the end
 // of the name's line when there is no body, with whitespace collapsed. Without a body,
-// sibling names after the name are skipped.
-func (b *builder) signature(d *definition) string {
+// sibling names after the name are skipped. spaced tells whether whitespace came before
+// the signature.
+func (b *builder) signature(d *definition) (sig string, spaced bool) {
 	start, end := d.name.end, uint32(len(b.src))
 	switch {
 	case d.body != nil:
@@ -359,9 +364,11 @@ func (b *builder) signature(d *definition) string {
 		start += uint32(len(siblingNames.Find(b.src[start:end])))
 	}
 	if end <= start {
-		return ""
+		return "", false
 	}
-	return cut(strings.Join(strings.Fields(string(b.src[start:end])), " "), MaxSignature)
+	raw := string(b.src[start:end])
+	sig = strings.Join(strings.Fields(raw), " ")
+	return cut(sig, MaxSignature), sig != "" && len(strings.TrimLeftFunc(raw, unicode.IsSpace)) < len(raw)
 }
 
 func unquote(s string) string {

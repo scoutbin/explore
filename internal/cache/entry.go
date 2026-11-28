@@ -5,11 +5,11 @@ import (
 	"github.com/scoutbin/explore/internal/text"
 )
 
-const entryMagic = "exs1"
+const entryMagic = "exs2"
 
 // The smallest encoded size of each list item, which bounds its count.
 const (
-	minSymbol    = 10
+	minSymbol    = 11
 	minReference = 3
 	minImport    = 2
 )
@@ -24,6 +24,7 @@ func encodeEntry(f symbols.File) []byte {
 		w.str(s.Name)
 		w.str(s.Container)
 		w.str(s.Signature)
+		w.flag(s.Spaced)
 		w.flag(s.Exported)
 		w.str(s.Doc)
 		w.uvarint(uint64(s.StartLine))
@@ -59,6 +60,7 @@ func decodeEntry(data []byte) (symbols.File, error) {
 		s.Name = r.str(text.MaxSize)
 		s.Container = r.str(text.MaxSize)
 		s.Signature = r.str(symbols.MaxSignature)
+		s.Spaced = r.flag()
 		s.Exported = r.flag()
 		s.Doc = r.str(symbols.MaxDoc)
 		s.StartLine, s.EndLine, s.BodyLine = r.line(), r.line(), r.line()
