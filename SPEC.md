@@ -80,7 +80,7 @@ These are left out of a call unless the scope names them or a path inside them, 
 - **Lines:** lines end at LF. A CR before LF is removed. A lone CR is not a line break. Lines are numbered from 1, ranges are inclusive, and a last line without a trailing newline still counts. Refs have no columns.
 - **Size:** files over 1 MiB are skipped and counted as `size`.
 - **Long lines:** a file with a line over 4 KiB (typically minified code) is skipped for search and parsing and counted as `long-lines`. An explicit `show` selector still shows it, with each line cut at 1 KiB and marked.
-- **Count:** a walk stops after 200,000 files and coverage says so.
+- **Count:** a walk stops after 200,000 files and coverage reports `truncated`.
 - **Names:** paths are printed as stored on disk, with control characters escaped like content.
 
 ## 4. CLI
@@ -249,15 +249,15 @@ The head of a symbol is its signature lines: from its first line to the line whe
 
 `--json` writes one JSON document to stdout per call.
 
-| Field      | Type   | Content                                                                                                                                                 |
-| ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`   | string | `explore/1`                                                                                                                                             |
-| `command`  | string | `map`, `find`, `outline`, `show`, `refs`, `plugin` or `cache`                                                                                           |
-| `input`    | object | `query` or `selectors`, `scope` (paths) and `flags` (every flag with its effective value, defaults included)                                            |
-| `results`  | array  | Command-specific results, below                                                                                                                         |
-| `omitted`  | object | `count`, `refs` of what was cut and `next`, the command that continues. Absent if nothing was cut                                                       |
-| `coverage` | object | `scanned`, `skipped` (counts per reason: `size`, `long-lines`, `encoding`, `parse`, `limit`) and `notSearched` (`ignored`, `dependency`, `nested-repo`) |
-| `budget`   | object | `limit` and `used`, in estimated tokens                                                                                                                 |
+| Field      | Type   | Content                                                                                                                                                                                                  |
+| ---------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`   | string | `explore/1`                                                                                                                                                                                              |
+| `command`  | string | `map`, `find`, `outline`, `show`, `refs`, `plugin` or `cache`                                                                                                                                            |
+| `input`    | object | `query` or `selectors`, `scope` (paths) and `flags` (every flag with its effective value, defaults included)                                                                                             |
+| `results`  | array  | Command-specific results, below                                                                                                                                                                          |
+| `omitted`  | object | `count`, `refs` of what was cut and `next`, the command that continues. Absent if nothing was cut                                                                                                        |
+| `coverage` | object | `scanned`, `skipped` (counts per reason: `size`, `long-lines`, `encoding`, `parse`), `notSearched` (`ignored`, `dependency`, `nested-repo`) and `truncated` (true when the walk stopped at the file cap) |
+| `budget`   | object | `limit` and `used`, in estimated tokens                                                                                                                                                                  |
 
 Result fields:
 
