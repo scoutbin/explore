@@ -37,6 +37,8 @@ type Instance struct {
 
 	captures    uint32 // reusable output buffer for Captures, in records
 	capturesCap uint32
+
+	queries map[string]*Query // by source, see CachedQuery
 }
 
 type glue struct {
@@ -346,6 +348,24 @@ func (i *Instance) NewQuery(ctx context.Context, src string) (*Query, error) {
 	return query, i.free(ctx, ptr)
 }
 
+// CachedQuery is NewQuery for a query that is used again on this instance, such as the
+// tags query of its grammar: compiling takes longer than running it over a file. The
+// instance owns the query, so the caller must not close it.
+func (i *Instance) CachedQuery(ctx context.Context, src string) (*Query, error) {
+	if q, ok := i.queries[src]; ok {
+		return q, nil
+	}
+	q, err := i.NewQuery(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	if i.queries == nil {
+		i.queries = map[string]*Query{}
+	}
+	i.queries[src] = q
+	return q, nil
+}
+
 // loadCaptureNames reads the capture names, using the first word at scratch for lengths.
 func (i *Instance) loadCaptureNames(ctx context.Context, q *Query, scratch uint32) error {
 	n, err := i.call(ctx, i.fn.queryCaptureCount, uint64(q.ptr))
@@ -468,6 +488,6 @@ func (i *Instance) Close(ctx context.Context) error {
 	for _, c := range i.compiled {
 		errs = append(errs, c.Close(ctx))
 	}
-	i.mods, i.compiled = nil, nil
+	i.mods, i.compiled, i.queries = nil, nil, nil
 	return errors.Join(errs...)
 }
