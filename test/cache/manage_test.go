@@ -78,7 +78,7 @@ func TestInspectAndClearOfADirectoryThatIsNotPrivate(t *testing.T) {
 			if err != nil || st != (cache.Stats{}) {
 				t.Errorf("Inspect = %+v, %v, want no stats and a failed check", st, err)
 			}
-			freed, err := cache.Clear(dir)
+			freed, err := cache.Clear(dir, nil)
 			if !errors.Is(err, cache.ErrInsecure) || freed != 0 {
 				t.Errorf("Clear = %d, %v, want ErrInsecure", freed, err)
 			}
@@ -117,7 +117,7 @@ func TestClearDoesNotFollowLinks(t *testing.T) {
 		want += info.Size()
 	}
 
-	freed, err := cache.Clear(dir)
+	freed, err := cache.Clear(dir, nil)
 	if err != nil || freed != want {
 		t.Fatalf("Clear = %d, %v, want %d freed", freed, err, want)
 	}

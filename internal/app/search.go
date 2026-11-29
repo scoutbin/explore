@@ -86,7 +86,7 @@ func (s *session) parseAll(ctx context.Context, eng *engine.Engine, files []walk
 // readable or cannot be parsed has the zero value.
 func parseEach[T any](ctx context.Context, s *session, eng *engine.Engine, files []walk.File, reduce func(walk.File, *symbols.File) T) (out []T, failed int, err error) {
 	out = make([]T, len(files))
-	var fails atomic.Int64
+	var fails, done atomic.Int64
 	var mu sync.Mutex
 	var errs []error
 	var wg sync.WaitGroup
@@ -95,7 +95,11 @@ func parseEach[T any](ctx context.Context, s *session, eng *engine.Engine, files
 		sem <- struct{}{}
 		wg.Add(1)
 		go func() {
-			defer func() { <-sem; wg.Done() }()
+			defer func() {
+				s.progress.Report(done.Add(1), int64(len(files)))
+				<-sem
+				wg.Done()
+			}()
 			res, unparsable, err := s.parseStored(ctx, eng, f)
 			if res != nil {
 				out[i] = reduce(f, res)
@@ -111,6 +115,7 @@ func parseEach[T any](ctx context.Context, s *session, eng *engine.Engine, files
 		}()
 	}
 	wg.Wait()
+	s.progress.Finish()
 	return out, int(fails.Load()), errors.Join(errs...)
 }
 

@@ -51,8 +51,10 @@ func Inspect(dir string) (Stats, error) {
 
 // Clear removes everything inside the cache directory dir and returns the bytes
 // it freed. Links are removed, never followed, and a directory that fails the
-// check is refused. A call that runs meanwhile misses what is gone.
-func Clear(dir string) (int64, error) {
+// check is refused. A call that runs meanwhile misses what is gone. progress,
+// when set, is called with the bytes freed so far and the total as the files
+// go.
+func Clear(dir string, progress func(freed, total int64)) (int64, error) {
 	if err := checkPrivate(dir); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return 0, nil
@@ -63,15 +65,32 @@ func Clear(dir string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	var freed int64
+	type file struct {
+		path string
+		size int64
+	}
+	var files []file
+	var total int64
 	for _, e := range entries {
-		p := filepath.Join(dir, e.Name())
-		var size int64
-		walkFiles(p, func(_ string, n int64) { size += n })
-		if err := os.RemoveAll(p); err != nil {
+		walkFiles(filepath.Join(dir, e.Name()), func(p string, n int64) {
+			files = append(files, file{p, n})
+			total += n
+		})
+	}
+	var freed int64
+	for _, f := range files {
+		if err := os.Remove(f.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return freed, err
 		}
-		freed += size
+		freed += f.size
+		if progress != nil {
+			progress(freed, total)
+		}
+	}
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return freed, err
+		}
 	}
 	return freed, nil
 }

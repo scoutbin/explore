@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/scoutbin/explore/internal/cache"
 	"github.com/scoutbin/explore/internal/output"
@@ -26,6 +27,8 @@ type Deps struct {
 	CacheDir string
 	// Build identifies the build of explore, so a new build reads no old cache entry.
 	Build string
+	// Now is the clock of the progress line. Nil means time.Now.
+	Now func() time.Time
 }
 
 // OSDeps returns the Deps of the real process.

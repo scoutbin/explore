@@ -16,6 +16,7 @@ import (
 	"github.com/scoutbin/explore/internal/hidden"
 	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/output"
+	"github.com/scoutbin/explore/internal/progress"
 	"github.com/scoutbin/explore/internal/root"
 	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
@@ -38,6 +39,8 @@ type session struct {
 	fsys     *walk.OSFS
 	cache    *cache.Cache
 	compiled string
+	// progress shows the parsing on a terminal. It is nil elsewhere.
+	progress *progress.Reporter
 }
 
 func (a *app) open(opts options) (*session, error) {
@@ -55,7 +58,7 @@ func (a *app) open(opts options) (*session, error) {
 		a.note("warning: compiled code cache ignored: %s: %v", compiled, err)
 		compiled = ""
 	}
-	return &session{root: r, fsys: fsys, cache: c, compiled: compiled}, nil
+	return &session{root: r, fsys: fsys, cache: c, compiled: compiled, progress: a.reporter(parsingLine)}, nil
 }
 
 // openCache returns the cache of the call, or nil with a warning when the

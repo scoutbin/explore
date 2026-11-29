@@ -44,7 +44,9 @@ func (a *app) cacheCommand(c *cli.Context) error {
 		lines = fmt.Sprintf("path: %s\nsize: %d bytes of %d\nmodules: %d\nfiles: %d\nsecure: %s\n",
 			text.Escape(dir), st.Bytes, cache.DefaultMaxBytes, st.Modules, st.Files, yesNo(st.Secure))
 	case "clear":
-		freed, err := cache.Clear(dir)
+		clearing := a.reporter(clearingLine)
+		freed, err := cache.Clear(dir, clearing.Report)
+		clearing.Finish()
 		if err != nil {
 			return fmt.Errorf("%s: %w", dir, err)
 		}
