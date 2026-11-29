@@ -89,34 +89,34 @@ Each command does one job and answers one question.
 
 `xp` is a short alias for `explore`, installed by spine's installers next to the main command. It behaves identically. Output never depends on the name used to call it: commands that explore prints, such as continuation footers and fold markers, always start with `explore`, so output stays byte-identical and the printed commands work wherever explore is installed.
 
-| Command                             | Question it answers                  | Default budget | Output                                                                                                                              |
-| ----------------------------------- | ------------------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `explore map [path...]`             | "What is this codebase?"             | 1,500          | Languages, manifests, entry points, build files, test layout, a tree and top files                                                  |
-| `explore find <query> [path...]`    | "Where is X?"                        | 1,000          | Ranked refs with a one-line preview, from symbols, paths and content in every tier                                                  |
-| `explore outline <path>`            | "What is in this file or directory?" | 1,500          | Symbols with kind and line range. No bodies                                                                                         |
-| `explore show <selector>...`        | "Show me X."                         | 2,000          | The excerpt for each selector, folded to fit the budget (section 5)                                                                 |
-| `explore refs <symbol> [path...]`   | "What uses X?"                       | 1,000          | Ranked usage sites of a name, grouped by file, with the enclosing symbol of each site                                               |
-| `explore similar <query> [path...]` | "What else is built like X?"         | 1,000          | Functions of the same code structure as a snippet or a symbol, whatever their names, with a similarity percentage                   |
-| `explore plugin <sub>`              | "Add or check a language."           | -              | Plugin management (section 7)                                                                                                       |
-| `explore cache <sub>`               | "How big is the cache? Clear it."    | -              | `info` prints the cache path, size and entry counts and whether the permission check passes. `clear` deletes the cache (section 10) |
+| Command                             | Question it answers                  | Default budget | Output                                                                                                                                                                                                                                    |
+| ----------------------------------- | ------------------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `explore map [path...]`             | "What is this codebase?"             | 1,500          | Languages, manifests, entry points, build files, test layout, a tree and top files                                                                                                                                                        |
+| `explore find <query> [path...]`    | "Where is X?"                        | 1,000          | Ranked refs with a one-line preview, from symbols, paths and content in every tier                                                                                                                                                        |
+| `explore outline <path>`            | "What is in this file or directory?" | 1,500          | Symbols with kind and line range. No bodies                                                                                                                                                                                               |
+| `explore show <selector>...`        | "Show me X."                         | 2,000          | The excerpt for each selector, folded to fit the budget (section 5)                                                                                                                                                                       |
+| `explore refs <symbol> [path...]`   | "What uses X?"                       | 1,000          | Ranked usage sites of a name, grouped by file, with the enclosing symbol of each site                                                                                                                                                     |
+| `explore similar <query> [path...]` | "What else is built like X?"         | 1,000          | Functions of the same code structure as a snippet or a symbol, whatever their names, with a similarity percentage                                                                                                                         |
+| `explore plugin <sub>`              | "Add or check a language."           | -              | Plugin management (section 7)                                                                                                                                                                                                             |
+| `explore cache [sub]`               | "Warm the cache. How big is it?"     | -              | Without `sub`, parses the files of the root that a cached command would parse and stores the results (section 10). `info` prints the cache path, size and entry counts and whether the permission check passes. `clear` deletes the cache |
 
 ### Flags
 
-| Flag                            | Commands                             | Default                  | Purpose                                              |
-| ------------------------------- | ------------------------------------ | ------------------------ | ---------------------------------------------------- |
-| `--budget <tokens>`             | all except `plugin`, `cache`         | per command, table above | Output cap                                           |
-| `--root <dir>`                  | all except `plugin`, `cache`         | detected (section 3)     | Root directory                                       |
-| `--lang <name>`                 | `map`, `find`, `refs`                | all                      | Only files of this language (section 6). Repeatable  |
-| `--lang <name>`                 | `similar`                            | none                     | The language of a snippet query. One value           |
-| `--include`, `--exclude <glob>` | `map`, `find`, `refs`, `similar`     | none                     | Filter the file set. Repeatable                      |
-| `--limit <n>`                   | `find`, `refs`, `similar`            | 20 (`refs`: 50)          | Most results to return                               |
-| `--offset <n>`                  | `find`, `refs`, `similar`, `outline` | 0                        | Skip the first n results or outline entries          |
-| `--files`                       | `find`                               | off                      | Search file paths only. No file is read              |
-| `--text`                        | `find`                               | off                      | Content-only search                                  |
-| `--regex`                       | `find`                               | off                      | Query is an RE2 regular expression. Implies `--text` |
-| `--context <n>`                 | `find --text`, `show`                | 1 (`find`), 3 (`show`)   | Lines around a hit or a `path:line` selector         |
-| `--depth <n>`                   | `map`, `outline`                     | 2 (`map`), 1 (`outline`) | Directory levels shown                               |
-| `--no-cache`                    | all except `plugin`, `cache`         | off                      | Neither read nor write the cache for this call       |
+| Flag                            | Commands                                         | Default                  | Purpose                                              |
+| ------------------------------- | ------------------------------------------------ | ------------------------ | ---------------------------------------------------- |
+| `--budget <tokens>`             | all except `plugin`, `cache`                     | per command, table above | Output cap                                           |
+| `--root <dir>`                  | all except `plugin`, `cache info`, `cache clear` | detected (section 3)     | Root directory                                       |
+| `--lang <name>`                 | `map`, `find`, `refs`                            | all                      | Only files of this language (section 6). Repeatable  |
+| `--lang <name>`                 | `similar`                                        | none                     | The language of a snippet query. One value           |
+| `--include`, `--exclude <glob>` | `map`, `find`, `refs`, `similar`                 | none                     | Filter the file set. Repeatable                      |
+| `--limit <n>`                   | `find`, `refs`, `similar`                        | 20 (`refs`: 50)          | Most results to return                               |
+| `--offset <n>`                  | `find`, `refs`, `similar`, `outline`             | 0                        | Skip the first n results or outline entries          |
+| `--files`                       | `find`                                           | off                      | Search file paths only. No file is read              |
+| `--text`                        | `find`                                           | off                      | Content-only search                                  |
+| `--regex`                       | `find`                                           | off                      | Query is an RE2 regular expression. Implies `--text` |
+| `--context <n>`                 | `find --text`, `show`                            | 1 (`find`), 3 (`show`)   | Lines around a hit or a `path:line` selector         |
+| `--depth <n>`                   | `map`, `outline`                                 | 2 (`map`), 1 (`outline`) | Directory levels shown                               |
+| `--no-cache`                    | all except `plugin`, `cache`                     | off                      | Neither read nor write the cache for this call       |
 
 `--include` and `--exclude` patterns use `.gitignore` syntax and match paths relative to the root. When `--include` is given, a file must match at least one include pattern, and it must match no exclude pattern.
 
@@ -326,6 +326,7 @@ Result fields:
 - `plugin new`, `plugin add` and `plugin remove`: one result with `name`, `path` and `action` (`created`, `added`, `replaced`, `removed`).
 - `cache info`: one result with `path`, `bytes`, `limit`, `modules`, `files` and `secure` (whether the permission check passes).
 - `cache clear`: one result with `path` and `freed` in bytes.
+- `cache` without a subcommand: one result with `root`, `files` (the file set), `text` (files of it without a grammar, which are not parsed), `parsed` (files this call parsed), `cached` (files with a grammar whose result the cache already held) and `skipped` (files left out by reason, as in `coverage.skipped`). Files skipped by size, encoding or long lines are not in `files`. `parsed` plus `cached` plus `skipped.parse` is `files` minus `text`. The plain output prints the same fields as `key: value` lines.
 
 `plugin` and `cache` documents have no `omitted`, `coverage` or `budget` fields.
 
@@ -624,7 +625,7 @@ Performance comes second, after security.
 - **Cache.** explore caches two things in the user cache directory (`$XDG_CACHE_HOME/explore`, `~/Library/Caches/explore` on macOS, `%LOCALAPPDATA%\explore\cache` on Windows), never inside the root:
   - Compiled modules, keyed by module SHA-256, wazero version and explore version, so a call does not recompile a grammar on every run.
   - Per-file parse results (symbols with the fingerprints of function bodies, references, imports), keyed by content SHA-256 and grammar version. A per-root manifest of path, size, modification time and, where the OS provides them, inode and change time avoids rehashing unchanged files. A file modified within 2 seconds before the manifest was written is always rehashed, so an edit in the same clock tick is not missed.
-- The cache is a speed-up only. Deleting it never changes output. `--no-cache` neither reads nor writes it, so a call can be checked against a cache bug without changing the cache. `explore cache clear` deletes it, and deleting the directory by hand is equally safe. There is no per-root clear or rebuild: entries are keyed by content and versions, and the manifest rules above catch edits, so a stale entry is not served. The cache is capped at 512 MiB. At the end of a call that finds it over the cap, explore removes the least recently used entries, so entries from old repositories and old versions age out.
+- The cache is a speed-up only. Deleting it never changes output. `--no-cache` neither reads nor writes it, so a call can be checked against a cache bug without changing the cache. `explore cache clear` deletes it, and deleting the directory by hand is equally safe. There is no per-root clear: entries are keyed by content and versions, and the manifest rules above catch edits, so a stale entry is not served. `explore cache` without a subcommand fills the cache for a root ahead of time: it walks the root and parses every file with a grammar exactly as `map` does, with the same ignore, hidden-file and size rules, and stores the results and the manifest as any call would, so that a following `find`, `refs`, `map` or `similar` is warm. A second build on an unchanged root parses nothing. It takes `--root` and root detection (section 3) and `--json`, and `--no-cache` is a usage error. It exits 2 when the cache cannot be used, because it has nothing else to do. The cache is capped at 512 MiB. At the end of a call that finds it over the cap, explore removes the least recently used entries, so entries from old repositories and old versions age out.
 - **Progress.** When stderr is an interactive terminal, a call that has run for 500 ms starts to show its progress on one line of stderr, for example `explore: parsing 3,412/12,032 files` while it fills the cache and `explore: clearing cache 41/120 MB` for `cache clear`. The line is redrawn at most 10 times a second and erased when the work is done, so the output that follows is clean. A call with a piped or redirected stderr, which is how agents run explore, prints no progress, and stdout, JSON documents and exit codes are never affected.
 - **Concurrent calls.** Any number of explore calls may share the cache. An entry is written to a temporary file in the cache directory and renamed into place, so a reader sees a whole entry or none. A missing, partial or unreadable entry is a miss, never an error. Pruning removes only entries not used since the pruning call started, and a `cache clear` while other calls run makes them miss, not fail.
 - **Targets**, on a 10,000-file repository on a 2024 laptop with a warm file system cache, confirmed by the benchmark (section 13):
@@ -711,6 +712,7 @@ Security:
 - No command except `plugin new` writes outside explore's own data and cache directories.
 - A call with `--no-cache` leaves the cache directory unchanged. `explore cache clear` removes only files inside that directory, and output after it is byte-identical to a warm run.
 - A cache directory writable by others is ignored with a warning.
+- `explore cache` on a root, run twice, parses no file the second time, and `find`, `refs`, `map` and `similar` after it give output identical to `--no-cache`. Hidden files are in none of its counts.
 - Eight parallel calls on one root, starting from an empty cache, each give output identical to a single call, and a later warm call does too.
 
 Plugins:

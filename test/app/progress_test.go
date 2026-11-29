@@ -28,7 +28,7 @@ func TestProgressIsNotWrittenToAPipe(t *testing.T) {
 		Getwd: func() (string, error) { return dir, nil }, Home: "/nonexistent-home", CacheDir: cacheDir, Build: testBuild,
 		Now: func() time.Time { now = now.Add(time.Minute); return now },
 	}
-	for _, args := range [][]string{{"cache", "clear"}, {"map"}} {
+	for _, args := range [][]string{{"cache"}, {"cache", "clear"}, {"map"}} {
 		env := spine.Env{Stdout: &stdout, Stderr: w, Detect: func(bool, bool) term.Mode { return term.Mode{} }}
 		env.OnUsageError = app.OnUsageError(env)
 		if code := app.Run(spine.MustLoad([]byte(manifest)), env, deps, args); code != 0 {

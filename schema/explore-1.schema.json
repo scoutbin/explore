@@ -378,6 +378,26 @@
             "path": { "type": "string" },
             "freed": { "type": "integer", "minimum": 0 }
           }
+        },
+        {
+          "type": "object",
+          "required": ["root", "files", "text", "parsed", "cached", "skipped"],
+          "properties": {
+            "root": { "type": "string" },
+            "files": { "type": "integer", "minimum": 0 },
+            "text": { "type": "integer", "minimum": 0 },
+            "parsed": { "type": "integer", "minimum": 0 },
+            "cached": { "type": "integer", "minimum": 0 },
+            "skipped": {
+              "type": "object",
+              "properties": {
+                "size": { "type": "integer", "minimum": 1 },
+                "long-lines": { "type": "integer", "minimum": 1 },
+                "encoding": { "type": "integer", "minimum": 1 },
+                "parse": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
         }
       ]
     },

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/scoutbin/explore/internal/cache"
 	"github.com/scoutbin/explore/internal/engine"
@@ -41,6 +42,8 @@ type session struct {
 	compiled string
 	// progress shows the parsing on a terminal. It is nil elsewhere.
 	progress *progress.Reporter
+	// extracted counts the files this call parsed, not taking from the cache.
+	extracted atomic.Int64
 }
 
 func (a *app) open(opts options) (*session, error) {
@@ -103,6 +106,7 @@ func (s *session) extract(ctx context.Context, eng *engine.Engine, l lang.Langua
 	}
 	res, err := eng.Extract(ctx, l, data)
 	if err == nil {
+		s.extracted.Add(1)
 		s.cache.Put(l, d, res)
 	}
 	return res, d, err

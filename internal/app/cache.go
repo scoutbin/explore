@@ -1,12 +1,17 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/scoutbin/explore/internal/cache"
+	"github.com/scoutbin/explore/internal/engine"
 	"github.com/scoutbin/explore/internal/output"
+	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
+	"github.com/scoutbin/explore/internal/walk"
 	"github.com/scoutbin/spine/cli"
 )
 
@@ -24,17 +29,43 @@ type cacheCleared struct {
 	Freed int64  `json:"freed"`
 }
 
-// cacheCommand runs cache info or cache clear. Both report on the cache
-// directory without creating it, and both exit 0 when it is absent: the report
-// is the result, and an empty cache is not an error.
+type cacheBuilt struct {
+	Root string `json:"root"`
+	// Files is the file set. Text are those of it without a grammar, which
+	// are not parsed.
+	Files  int `json:"files"`
+	Text   int `json:"text"`
+	Parsed int `json:"parsed"`
+	Cached int `json:"cached"`
+	// Skipped are the files of the walk and the parse that could not be used.
+	Skipped output.Skipped `json:"skipped"`
+}
+
+// cacheCommand runs cache info, cache clear or, without a subcommand, the
+// build of the cache of a root. Info and clear report on the cache directory
+// without creating it, and both exit 0 when it is absent: the report is the
+// result, and an empty cache is not an error.
 func (a *app) cacheCommand(c *cli.Context) error {
 	dir := a.deps.CacheDir
 	if dir == "" {
 		return errors.New("no cache directory is available for this user")
 	}
+	sub := ""
+	if args := c.Args(); len(args) > 0 {
+		sub = args[0]
+	}
+	if sub != "" && c.String("root") != "" {
+		return usage("--root applies only to building the cache")
+	}
 	var result any
 	var lines string
-	switch sub := c.Args()[0]; sub {
+	switch sub {
+	case "":
+		built, err := a.cacheBuild(c)
+		if err != nil {
+			return err
+		}
+		result, lines = built, built.lines()
 	case "info":
 		st, err := cache.Inspect(dir)
 		if err != nil {
@@ -64,6 +95,70 @@ func (a *app) cacheCommand(c *cli.Context) error {
 	}
 	_, err := a.env.Stdout.Write(out)
 	return err
+}
+
+// cacheBuild parses every file of the root that a cached command would parse,
+// so that the next call finds them in the cache.
+func (a *app) cacheBuild(c *cli.Context) (cacheBuilt, error) {
+	s, err := a.open(options{root: c.String("root")})
+	if err != nil {
+		return cacheBuilt{}, err
+	}
+	defer s.Close()
+	if s.cache == nil {
+		return cacheBuilt{}, fmt.Errorf("the cache at %s cannot be used", a.deps.CacheDir)
+	}
+	set, err := s.searchSet(nil, filters{})
+	if err != nil {
+		return cacheBuilt{}, err
+	}
+	var grammar []walk.File
+	for _, f := range set.files {
+		if f.Lang != "" {
+			grammar = append(grammar, f)
+		}
+	}
+	ctx := context.Background()
+	eng := engine.New(ctx, s.compiled)
+	defer eng.Close(ctx)
+	stored, failed, err := parseEach(ctx, s, eng, grammar, func(walk.File, *symbols.File) bool { return true })
+	if err != nil {
+		return cacheBuilt{}, err
+	}
+	set.skip(walk.Skipped{}, failed, false)
+	parsed := int(s.extracted.Load())
+	usable := 0
+	for _, ok := range stored {
+		if ok {
+			usable++
+		}
+	}
+	return cacheBuilt{
+		Root:    s.root.Dir,
+		Files:   len(set.files),
+		Text:    len(set.files) - len(grammar),
+		Parsed:  parsed,
+		Cached:  usable - parsed,
+		Skipped: set.cov.Skipped,
+	}, nil
+}
+
+func (b cacheBuilt) lines() string {
+	skipped := b.Skipped.Size + b.Skipped.LongLines + b.Skipped.Encoding + b.Skipped.Parse
+	line := fmt.Sprintf("root: %s\nfiles: %d\ntext: %d\nparsed: %d\ncached: %d\nskipped: %d", text.Escape(b.Root), b.Files, b.Text, b.Parsed, b.Cached, skipped)
+	if skipped > 0 {
+		var why []string
+		for _, r := range []struct {
+			name string
+			n    int
+		}{{"size", b.Skipped.Size}, {"long-lines", b.Skipped.LongLines}, {"encoding", b.Skipped.Encoding}, {"parse", b.Skipped.Parse}} {
+			if r.n > 0 {
+				why = append(why, fmt.Sprintf("%s %d", r.name, r.n))
+			}
+		}
+		line += " (" + strings.Join(why, ", ") + ")"
+	}
+	return line + "\n"
 }
 
 func yesNo(v bool) string {

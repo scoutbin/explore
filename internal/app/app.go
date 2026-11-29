@@ -101,8 +101,9 @@ func (a *app) commands() []*cli.Command {
 		},
 		{
 			Name:    "cache",
-			Summary: "Show the size of the cache or clear it",
-			Args:    []cli.Arg{{Name: "sub", Required: true, Help: "info or clear"}},
+			Summary: "Build the cache of a root, show its size or clear it",
+			Flags:   []cli.Flag{{Name: "root", Kind: cli.KindString, Help: "Root directory to build the cache for"}},
+			Args:    []cli.Arg{{Name: "sub", Help: "info or clear. Without it the cache of the root is built"}},
 			Run:     func(c *cli.Context) error { return a.finish(c, a.cacheCommand(c)) },
 		},
 		{

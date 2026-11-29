@@ -345,12 +345,12 @@ func TestCacheTakesOnlyItsSubcommand(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"no subcommand", []string{"cache"}},
+		{"--no-cache without a subcommand", []string{"cache", "--no-cache"}},
 		{"an unknown subcommand", []string{"cache", "prune"}},
 		{"an extra argument", []string{"cache", "info", "extra"}},
 		{"--budget", []string{"cache", "info", "--budget", "500"}},
 		{"--root", []string{"cache", "info", "--root", dir}},
-		{"--no-cache", []string{"cache", "clear", "--no-cache"}},
+		{"--no-cache with a subcommand", []string{"cache", "clear", "--no-cache"}},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
