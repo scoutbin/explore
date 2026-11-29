@@ -80,8 +80,43 @@ func below[T any](o *OSFS, name string, fn func(*os.Root, string) (T, error)) (T
 	return v, err == nil
 }
 
+// ReadDir lists name below its directory handle. The entries carry the type the
+// directory gives, and an entry is stat'ed only when its Info is asked for, so
+// that an entry nobody looks at costs nothing.
 func (o *OSFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	return o.fsys.(fs.ReadDirFS).ReadDir(name)
+	if name == "." || !fs.ValidPath(name) {
+		return o.fsys.(fs.ReadDirFS).ReadDir(name)
+	}
+	h, err := o.dirs.acquire(name)
+	if err != nil {
+		return o.fsys.(fs.ReadDirFS).ReadDir(name)
+	}
+	defer o.dirs.release(h)
+	entries, lazy, err := listDir(h.root)
+	if err != nil || !lazy {
+		return entries, err
+	}
+	for i, e := range entries {
+		entries[i] = &entry{DirEntry: e, o: o, dir: name}
+	}
+	return entries, nil
+}
+
+// entry is a directory entry whose stat is taken, relative to the handle of its
+// directory, when it is asked for.
+type entry struct {
+	fs.DirEntry
+	o   *OSFS
+	dir string
+}
+
+func (e *entry) Info() (fs.FileInfo, error) {
+	h, err := e.o.dirs.acquire(e.dir)
+	if err != nil {
+		return nil, err
+	}
+	defer e.o.dirs.release(h)
+	return h.root.Lstat(e.Name())
 }
 
 func (o *OSFS) Resolve(rel string) (string, error) { return o.root.Resolve(rel) }

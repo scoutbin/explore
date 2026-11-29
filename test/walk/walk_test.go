@@ -633,3 +633,47 @@ func TestJudgedHasEveryFileThatWasLookedAt(t *testing.T) {
 		t.Errorf("judged\n got  %v\n want %v", got, want)
 	}
 }
+
+// Directories are built on several goroutines, yet the files, their walk order,
+// the counts and the cut at the cap are those of a sequential walk.
+func TestParallelWalkKeepsWalkOrder(t *testing.T) {
+	files := map[string]string{".gitignore": "skipped/\n"}
+	for i := range 12 {
+		for j := range 6 {
+			dir := fmt.Sprintf("d%02d/s%d", i, j)
+			files[dir+"/a.txt"] = "x\n"
+			files[dir+"/b.go"] = "package b\n"
+		}
+		files[fmt.Sprintf("d%02d/skipped/x.txt", i)] = "x\n"
+		files[fmt.Sprintf("d%02d/node_modules/x.js", i)] = "x\n"
+	}
+	fx := fixture{files: files}
+	for _, max := range []int{0, 1, 37, 100} {
+		var first walk.Result
+		var firstJudged []string
+		for i := range 5 {
+			got, _, err := run(t, fx, walk.Options{MaxFiles: max})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var judged []string
+			for _, j := range got.Judged {
+				judged = append(judged, fmt.Sprint(j.File.Path, ":", j.Verdict))
+			}
+			if i == 0 {
+				first, firstJudged = got, judged
+				continue
+			}
+			if !slices.Equal(paths(first.Files), paths(got.Files)) || first.Coverage != got.Coverage ||
+				!slices.Equal(firstJudged, judged) {
+				t.Fatalf("max %d: run %d differs from the first", max, i)
+			}
+		}
+		if max > 0 && (len(first.Files) != max || !first.Coverage.Truncated) {
+			t.Fatalf("max %d: got %d files, truncated %v", max, len(first.Files), first.Coverage.Truncated)
+		}
+		if max == 37 && first.Files[0].Path != ".gitignore" || first.Files[36].Path != "d02/s5/b.go" {
+			t.Fatalf("the cap did not cut in walk order: %q", paths(first.Files))
+		}
+	}
+}

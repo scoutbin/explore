@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -100,8 +99,10 @@ func Walk(r root.Root, fsys FS, o Options) (Result, error) {
 		root: r, fsys: fsys, known: o.Known,
 		include: parse(o.Include), exclude: parse(o.Exclude),
 		max:  cmpOr(o.MaxFiles, MaxFiles),
-		memo: map[string]hideState{}, rules: map[string]ruleFiles{}, seen: map[string]bool{},
+		memo: map[string]hideState{}, seen: map[string]bool{},
 	}
+	w.ahead = newPrefetch(w)
+	defer w.ahead.close()
 	scope := slices.Clone(o.Scope)
 	if len(scope) == 0 {
 		scope = []string{""}
@@ -142,46 +143,11 @@ type walker struct {
 	known            func(File) (Verdict, string, bool)
 	max              int
 	memo             map[string]hideState
-	rules            map[string]ruleFiles
 	seen             map[string]bool
 	count            int
 	queue            []candidate
+	ahead            *prefetch
 	cov              Coverage
-}
-
-// ruleFiles tells which of the files that hold rules a directory lists.
-type ruleFiles uint8
-
-const (
-	gitignoreFile ruleFiles = 1 << iota
-	ignoreFile
-	hideFile
-)
-
-// ruleFilesOf finds the rule files among entries, by name without regard to
-// case, because on a file system that ignores case a differently spelled name
-// is the file.
-func ruleFilesOf(entries []fs.DirEntry) ruleFiles {
-	var found ruleFiles
-	for _, e := range entries {
-		switch name := e.Name(); {
-		case strings.EqualFold(name, ".gitignore"):
-			found |= gitignoreFile
-		case strings.EqualFold(name, ".ignore"):
-			found |= ignoreFile
-		case strings.EqualFold(name, hidden.IgnoreFile):
-			found |= hideFile
-		}
-	}
-	return found
-}
-
-// holds reports whether dir may hold the rule file f. It does unless the
-// listing of dir is known and lacks it, so that a directory is probed for a
-// file only when it has one.
-func (w *walker) holds(dir string, f ruleFiles) bool {
-	have, listed := w.rules[dir]
-	return !listed || have&f != 0
 }
 
 func cmpOr(v, def int) int {
@@ -216,12 +182,9 @@ func (w *walker) hideSet(dir string) (hideState, error) {
 			return w.memo[dir], nil
 		}
 	}
-	set := parent
-	if w.holds(dir, hideFile) {
-		var err error
-		if set, err = parent.Extend(w.root.Dir, dir); err != nil {
-			return hideState{}, err
-		}
+	set, err := parent.Extend(w.root.Dir, dir)
+	if err != nil {
+		return hideState{}, err
 	}
 	w.memo[dir] = hideState{set: set}
 	return w.memo[dir], nil
@@ -254,11 +217,15 @@ func (w *walker) scope(rel string) error {
 		return err
 	}
 	if info.IsDir() {
-		parent, err := w.ancestors(rel)
+		stack, err := w.ancestors(rel)
 		if err != nil {
 			return err
 		}
-		return w.dir(rel, parent, true)
+		above, err := w.hideSet(parentOf(rel))
+		if err != nil {
+			return err
+		}
+		return w.walkDir(dirIn{rel: rel, stack: stack, hide: above.set, named: true})
 	}
 	return w.file(rel, rel, info, true)
 }
@@ -288,104 +255,10 @@ func (w *walker) ancestors(dir string) (ignore.Stack, error) {
 }
 
 func (w *walker) extend(stack ignore.Stack, dir string) (ignore.Stack, error) {
-	stack = slices.Clip(stack)
-	for _, f := range []struct {
-		file ruleFiles
-		name string
-	}{{gitignoreFile, ".gitignore"}, {ignoreFile, ".ignore"}} {
-		if !w.holds(dir, f.file) {
-			continue
-		}
-		rules, err := ignore.Load(filepath.Join(w.root.Dir, filepath.FromSlash(dir), f.name), dir)
-		if err != nil {
-			return nil, err
-		}
-		stack = append(stack, rules)
-	}
-	return stack, nil
+	return extend(w.root, stack, dir, anyRuleFile)
 }
 
-// dir walks dir, whose parent's rules are given. The directory a scope names is
-// exempt from the explicit-only classes, everything below it is not.
-func (w *walker) dir(rel string, parent ignore.Stack, named bool) error {
-	entries, err := w.fsys.ReadDir(fsPath(rel))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !named && slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == ".git" }) {
-		w.countOnce(rel, &w.cov.NotSearched.NestedRepo)
-		return nil
-	}
-	w.rules[rel] = ruleFilesOf(entries)
-	stack, err := w.extend(parent, rel)
-	if err != nil {
-		return err
-	}
-	// Directories sort as their name plus "/", so the order is that of full paths.
-	key := func(e fs.DirEntry) string {
-		if e.IsDir() {
-			return e.Name() + "/"
-		}
-		return e.Name()
-	}
-	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(key(a), key(b)) })
-	for _, e := range entries {
-		if w.cov.Truncated {
-			return nil
-		}
-		if err := w.entry(path.Join(rel, e.Name()), e, stack); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (w *walker) entry(rel string, e fs.DirEntry, stack ignore.Stack) error {
-	if e.Name() == ".git" {
-		return nil
-	}
-	// Names only: a hidden entry is not stat'ed, opened or resolved.
-	if h, err := w.isHidden(rel, e.IsDir()); err != nil || h {
-		return err
-	}
-	switch {
-	case e.IsDir():
-		if w.exclude != nil && w.exclude.Ignored(rel, true) {
-			return nil
-		}
-		switch {
-		case slices.Contains(dependencyDirs, e.Name()):
-			w.countOnce(rel, &w.cov.NotSearched.Dependency)
-			return nil
-		case stack.Match(rel, true):
-			w.countOnce(rel, &w.cov.NotSearched.Ignored)
-			return nil
-		}
-		return w.dir(rel, stack, false)
-	case e.Type().IsRegular() || e.Type()&fs.ModeSymlink != 0:
-		if !w.selected(rel) {
-			return nil
-		}
-		if stack.Match(rel, false) {
-			w.countOnce(rel, &w.cov.NotSearched.Ignored)
-			return nil
-		}
-		return w.link(rel, e)
-	}
-	return nil
-}
-
-func (w *walker) link(rel string, e fs.DirEntry) error {
-	if e.Type()&fs.ModeSymlink == 0 {
-		info, err := e.Info()
-		if err != nil {
-			return ignoreGone(err)
-		}
-		return w.file(rel, rel, info, false)
-	}
+func (w *walker) link(rel string) error {
 	target, err := w.fsys.Resolve(fsPath(rel))
 	if err != nil {
 		return nil

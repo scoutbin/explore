@@ -2,6 +2,7 @@ package walk
 
 import (
 	"os"
+	"path"
 	"sync"
 )
 
@@ -33,7 +34,9 @@ func newDirHandles(top *os.Root) *dirHandles {
 }
 
 // acquire returns the handle of dir, a validated slash-separated path below
-// the root, opened through the root so that it cannot leave it.
+// the root. It is opened relative to the handle of its parent, one component at
+// a time through the root, so that it cannot leave the root and a lookup is not
+// repeated for every component of the path.
 func (d *dirHandles) acquire(dir string) (*dirHandle, error) {
 	d.mu.Lock()
 	if h, ok := d.byDir[dir]; ok {
@@ -42,7 +45,16 @@ func (d *dirHandles) acquire(dir string) (*dirHandle, error) {
 		return h, nil
 	}
 	d.mu.Unlock()
-	sub, err := d.top.OpenRoot(dir)
+	parent := d.top
+	if above := path.Dir(dir); above != "." {
+		ph, err := d.acquire(above)
+		if err != nil {
+			return nil, err
+		}
+		defer d.release(ph)
+		parent = ph.root
+	}
+	sub, err := parent.OpenRoot(path.Base(dir))
 	if err != nil {
 		return nil, err
 	}
