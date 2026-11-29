@@ -395,7 +395,7 @@ func TestInspectWorksOnEveryFileWithANeedle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Needles = []string{"beta"}
+	m.Needles = []string{"alpha", "beta"}
 	type seen struct {
 		hits  []int
 		bytes int
@@ -432,5 +432,43 @@ func TestInspectWithoutLineMatcherFindsNoHits(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].File.Path != "a.txt" || got[0].Value != "a.txt" || got[0].Hits != nil {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// Matching only the lines that hold a needle gives the hits of matching every
+// line, whatever the case, the identifier style or the alphabet of the text.
+func TestNeedleLinesGiveTheHitsOfEveryLine(t *testing.T) {
+	file := strings.Join([]string{
+		"func NewUserSession() {}",
+		"user_session := token",
+		"USER-SESSION and Sessions",
+		"İstanbul and istanbul",
+		"nothing here",
+		"base64Encode(x)",
+		"the user",
+		"",
+	}, "\n")
+	fsys, walked, _ := repo(t, map[string]string{"x.go": file})
+	testcases := []string{"user session", "sessions", "istanbul", "base 64", `"user session"`, "user -session", "sess", "token"}
+	for _, query := range testcases {
+		t.Run(query, func(t *testing.T) {
+			q, err := lex.Parse(query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			filtered, err := scan.Search(context.Background(), fsys, walked, scan.Terms(q))
+			if err != nil {
+				t.Fatal(err)
+			}
+			every := scan.Terms(q)
+			every.Needles = nil
+			all, err := scan.Search(context.Background(), fsys, walked, every)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(filtered.Files, all.Files) {
+				t.Fatalf("filtered %v, every line %v", filtered.Files, all.Files)
+			}
+		})
 	}
 }

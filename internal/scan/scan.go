@@ -58,8 +58,9 @@ type Result struct {
 // Matcher decides which lines are hits.
 type Matcher struct {
 	// Needles are lower-case. A file whose text holds none of them, ignoring
-	// case, has no hit and its lines are not examined. No needles means every
-	// file is examined.
+	// case, has no hit and its lines are not examined, and neither is a line
+	// of another file that holds none. Line must not hit such a line. No needles
+	// means every line of every file is examined.
 	Needles []string
 	// Joined are lower-case words that also make a file a candidate when its
 	// text holds one once underscores and hyphens are left out, so that a
@@ -109,7 +110,7 @@ func Inspect[T any](ctx context.Context, fsys fs.FS, files []walk.File, m Matche
 		}
 		r := found{val: work(f, data), ok: true}
 		if m.Line != nil {
-			r.hits = lineHits(data, m.Line)
+			r.hits = w.lineHits(data, needles, m.Line)
 		}
 		return r
 	}, func(f walk.File, r found) bool {
@@ -159,17 +160,28 @@ func toBytes(needles []string) [][]byte {
 }
 
 // lineHits returns the hit lines of data. It reads one hit past MaxFileHits,
-// which tells the caller that hits were dropped.
-func lineHits(data []byte, match func([]byte) (uint64, uint64)) []Hit {
+// which tells the caller that hits were dropped. With needles, only a line that
+// holds one, ignoring case, is matched: a line without a needle cannot hit, by
+// the rule that makes the needles select files.
+func (w *worker) lineHits(data []byte, needles [][]byte, match func([]byte) (uint64, uint64)) []Hit {
 	var hits []Hit
 	lines := text.NewLines(data)
 	for n := 1; n <= lines.Count() && len(hits) <= MaxFileHits; n++ {
 		line, _ := lines.Line(n)
+		if len(needles) > 0 && !w.holds(line, needles) {
+			continue
+		}
 		if terms, prefix := match(line); terms != 0 {
 			hits = append(hits, Hit{Line: n, Terms: terms, Prefix: prefix})
 		}
 	}
 	return hits
+}
+
+// holds reports whether data holds a needle, ignoring case.
+func (w *worker) holds(data []byte, needles [][]byte) bool {
+	w.lower = appendLower(w.lower[:0], data)
+	return slices.ContainsFunc(needles, func(n []byte) bool { return bytes.Contains(w.lower, n) })
 }
 
 // worker owns the buffers one goroutine reuses for every file.
@@ -184,16 +196,14 @@ func (w *worker) has(data []byte, needles, joined [][]byte) bool {
 	if len(needles) == 0 {
 		return true
 	}
-	w.lower = appendLower(w.lower[:0], data)
-	holds := func(n []byte) bool { return bytes.Contains(w.lower, n) }
-	if slices.ContainsFunc(needles, holds) {
+	if w.holds(data, needles) {
 		return true
 	}
 	if len(joined) == 0 {
 		return false
 	}
 	w.lower = slices.DeleteFunc(w.lower, func(c byte) bool { return c == '_' || c == '-' })
-	return slices.ContainsFunc(joined, holds)
+	return slices.ContainsFunc(joined, func(n []byte) bool { return bytes.Contains(w.lower, n) })
 }
 
 // appendLower lower-cases src rune by rune, as strings.ToLower does, so the
