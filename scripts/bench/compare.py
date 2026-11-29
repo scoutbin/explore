@@ -1,6 +1,9 @@
-"""Compare explore with ripgrep and grep on the Go standard library.
+"""Compare explore with ripgrep and grep on a repository.
 
-usage: python3 -I scripts/bench/compare.py <explore-binary> <goroot>/src
+usage: python3 -I scripts/bench/compare.py <explore-binary> <root> [stdlib|spine]
+
+The last argument picks the query set: stdlib for <goroot>/src (the default),
+spine for the scoutbin spine repository.
 
 Each command runs five times; the median wall time is reported with the size
 of its stdout. Tokens are ceil(bytes / 4), the rule explore budgets with. The
@@ -16,6 +19,7 @@ import tempfile
 import time
 
 XP, ROOT = sys.argv[1], os.path.abspath(sys.argv[2])
+SET = sys.argv[3] if len(sys.argv) > 3 else "stdlib"
 HOME = tempfile.mkdtemp(prefix="explore-bench-")
 ENV = dict(os.environ, HOME=HOME, XDG_CACHE_HOME=os.path.join(HOME, "cache"))
 RUNS = 5
@@ -45,7 +49,7 @@ def xp(command, *args):
     return [XP, command, "--root", ROOT, *args]
 
 
-QUERIES = [
+STDLIB = [
     ("Definition of ParseDuration", [
         ("`rg ParseDuration`", ["rg", "-n", "ParseDuration"]),
         ("`rg 'func ParseDuration'`", ["rg", "-n", "func ParseDuration"]),
@@ -73,15 +77,46 @@ QUERIES = [
     ]),
 ]
 
+SPINE = [
+    ("Definition of RunWithDefault", [
+        ("`rg RunWithDefault`", ["rg", "-n", "RunWithDefault"]),
+        ("`rg 'func RunWithDefault'`", ["rg", "-n", "func RunWithDefault"]),
+        ("`grep -rn RunWithDefault`", ["/usr/bin/grep", "-rn", "RunWithDefault", "."]),
+        ("`explore find RunWithDefault` (warm)", xp("find", "RunWithDefault")),
+        ("`explore find RunWithDefault --no-cache`", xp("find", "RunWithDefault", "--no-cache")),
+    ]),
+    ("Concept: usage error", [
+        ("`rg -i 'usage.?err'`", ["rg", "-n", "-i", "usage.?err"]),
+        ("`explore find 'usage error'`", xp("find", "usage error")),
+    ]),
+    ("Literal: unknown flag", [
+        ("`rg`", ["rg", "-n", "unknown flag"]),
+        ("`grep -rn`", ["/usr/bin/grep", "-rn", "unknown flag", "."]),
+        ("`explore find --text`", xp("find", "--text", "unknown flag")),
+    ]),
+    ("Usages of usageErr", [
+        ("`rg -w usageErr`", ["rg", "-n", "-w", "usageErr"]),
+        ("`explore refs usageErr`", xp("refs", "usageErr")),
+    ]),
+    ("Contents of internal/devcmd/devcmd.go", [
+        ("`cat`", ["cat", "internal/devcmd/devcmd.go"]),
+        ("`rg '^func '`", ["rg", "-n", "^func ", "internal/devcmd/devcmd.go"]),
+        ("`explore outline`", xp("outline", "internal/devcmd/devcmd.go")),
+    ]),
+]
+
+SETS = {"stdlib": (STDLIB, ("find", "ParseDuration")), "spine": (SPINE, ("find", "RunWithDefault"))}
+
 
 def main():
     files = sum(len(f) for _, _, f in os.walk(ROOT))
     print(f"{files} files under {ROOT}\n")
     print("| Command | Median ms | Lines | Tokens | Exit |")
     print("| --- | --: | --: | --: | --: |")
-    ms, p = run(xp("find", "ParseDuration"))
-    row("`explore find ParseDuration` (cold, fills the cache)", ms, p)
-    for title, commands in QUERIES:
+    queries, cold = SETS[SET]
+    ms, p = run(xp(*cold))
+    row(f"`explore {' '.join(cold)}` (cold, fills the cache)", ms, p)
+    for title, commands in queries:
         print(f"| **{title}** | | | | |")
         for label, cmd in commands:
             bench(label, cmd)
