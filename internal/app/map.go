@@ -189,11 +189,17 @@ type mapModel struct {
 	files     int
 	languages []mapLanguage
 	manifests []string
-	entries   []mapEntry
-	build     []string
-	tests     []mapTest
-	tree      []mapDir
-	top       []mapTop
+	// otherManifests counts the manifests in auxiliary directories, which are
+	// not listed.
+	otherManifests int
+	entries        []mapEntry
+	// otherEntries counts the entry points in auxiliary directories, which are
+	// not listed.
+	otherEntries int
+	build        []string
+	tests        []mapTest
+	tree         []mapDir
+	top          []mapTop
 }
 
 // survey reads the file set: it parses every file with a grammar, resolves
@@ -225,10 +231,16 @@ func (r mapRequest) survey(ctx context.Context, s *session, eng *engine.Engine, 
 	for i, f := range set.files {
 		paths[i] = f.Path
 	}
+	var allManifests []string
 	for _, p := range paths {
 		switch {
 		case detect.IsManifest(p):
-			m.manifests = append(m.manifests, p)
+			allManifests = append(allManifests, p)
+			if detect.IsAuxiliary(p) {
+				m.otherManifests++
+			} else {
+				m.manifests = append(m.manifests, p)
+			}
 		case detect.IsBuild(p):
 			m.build = append(m.build, p)
 		}
@@ -237,11 +249,11 @@ func (r mapRequest) survey(ctx context.Context, s *session, eng *engine.Engine, 
 	for _, g := range detect.Tests(paths) {
 		m.tests = append(m.tests, mapTest{g.Pattern, g.Files})
 	}
-	manifests, err := readManifests(s, m.manifests)
+	manifests, err := readManifests(s, allManifests)
 	if err != nil {
 		return nil, err
 	}
-	if m.entries, err = r.entryPoints(ctx, s, set.files, facts, manifests); err != nil {
+	if m.entries, m.otherEntries, err = r.entryPoints(ctx, s, set.files, facts, manifests); err != nil {
 		return nil, err
 	}
 	m.tree = r.tree(set.files, facts)
@@ -299,7 +311,7 @@ func moduleList(manifests []detect.Manifest) []graph.Module {
 // entryPoints collects the entry points of the file set from the signals in
 // paths, in the text of files and in manifests. A file is listed once, under
 // the first signal that names it.
-func (r mapRequest) entryPoints(ctx context.Context, s *session, files []walk.File, facts map[string]*fileFacts, manifests []detect.Manifest) ([]mapEntry, error) {
+func (r mapRequest) entryPoints(ctx context.Context, s *session, files []walk.File, facts map[string]*fileFacts, manifests []detect.Manifest) ([]mapEntry, int, error) {
 	type found struct {
 		path   string
 		line   int
@@ -320,7 +332,7 @@ func (r mapRequest) entryPoints(ctx context.Context, s *session, files []walk.Fi
 		hits, _, err := scan.Inspect(ctx, s.fsys, candidates, scan.Matcher{Needles: needles},
 			func(_ walk.File, data []byte) int { return rule.Line(data) })
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for _, h := range hits {
 			if h.Value > 0 {
@@ -349,14 +361,20 @@ func (r mapRequest) entryPoints(ctx context.Context, s *session, files []walk.Fi
 		}
 	}
 	var out []mapEntry
+	other := 0
 	seen := map[string]bool{}
 	for _, e := range all {
-		if !seen[e.path] {
-			seen[e.path] = true
+		if seen[e.path] {
+			continue
+		}
+		seen[e.path] = true
+		if detect.IsAuxiliary(e.path) {
+			other++
+		} else {
 			out = append(out, mapEntry{lineRefOf(e.path, e.line), e.reason})
 		}
 	}
-	return out, nil
+	return out, other, nil
 }
 
 // lineRefOf is the ref of a line, or of the file when there is no line.

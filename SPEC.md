@@ -279,7 +279,7 @@ internal/api/session.go:12-20 method Store.load(id string) (*Session, error)  86
 -- scanned 4,812 files
 ```
 
-`map` prints these sections in this order and leaves out empty ones: a summary line (root, file count per language and tier), `manifests`, `entry points`, `build` (Dockerfiles, Makefiles, CI workflows), `tests` (layout patterns with file counts), `tree` (directories to `--depth`, each with its file count and top three symbols) and `top files` (by rank, with their top symbols). To fit the budget, `map` trims from the end: `top files` loses entries from the bottom, then `tree` loses its deepest level until one level is left, then whole sections are dropped from the end of the list. The summary line is never dropped. Each trimmed section ends with a line that says how much it left out.
+`map` prints these sections in this order and leaves out empty ones: a summary line (root, file count per language and tier), `manifests`, `entry points`, `build` (Dockerfiles, Makefiles, CI workflows), `tests` (layout patterns with file counts), `tree` (directories to `--depth`, each with its file count and top three symbols) and `top files` (by rank, with their top symbols). The summary names at most 8 text-tier extensions, largest first, and ends the list with `+ N more extensions`. `manifests` and `entry points` list only files outside auxiliary directories: `testdata`, `vendor`, `node_modules`, `third_party`, `fixture` and `fixtures`, and any directory whose name starts with `_` or `.` (`__tests__` excepted). Those outside count in one line, `+ N in testdata or generator dirs`. To fit the budget, `map` trims from the end: `top files` loses entries from the bottom, then `tree` loses its deepest level until one level is left, then whole sections are dropped from the end of the list. Only the last step of the other direction lists more than 20 entry points, so a repository with hundreds of generator programs does not crowd out `build`, `tests` and `tree`; the omitted line counts the rest. The summary line is never dropped. Each trimmed section ends with a line that says how much it left out.
 
 ### Folding in `show`
 
@@ -315,9 +315,9 @@ Result fields:
 - `outline`: one result per file with `path`, `tier` and `symbols`, a tree where each symbol has its location and `children`. Subdirectories appear as `{ "path", "files" }`.
 - `show`: location, `symbol` when present, `lines` (`{ "n", "text" }`) and `folded` (`{ "line", "end", "next" }`).
 - `map`: one result with:
-  - `languages`: `{ "name", "tier", "files" }`. Text-tier files are grouped by extension.
-  - `manifests` and `build`: paths.
-  - `entryPoints`: `{ "ref", "reason" }`, where `reason` names the signal from section 8.
+  - `languages`: `{ "name", "tier", "files" }`. Text-tier files are grouped by extension, the largest 8 listed. `moreLanguages` counts the extensions left out.
+  - `manifests` and `build`: paths. `otherManifests` counts the manifests in auxiliary directories, which `manifests` does not list.
+  - `entryPoints`: `{ "ref", "reason" }`, where `reason` names the signal from section 8. `otherEntryPoints` counts those in auxiliary directories.
   - `tests`: `{ "pattern", "files" }`.
   - `tree`: `{ "path", "files", "symbols" }`, with symbol names.
   - `topFiles`: `{ "path", "symbols" }` in rank order, with symbols as above. No scores are printed.

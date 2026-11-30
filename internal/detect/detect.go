@@ -20,6 +20,25 @@ var (
 // IsManifest reports whether p is a package manifest.
 func IsManifest(p string) bool { return matchesName(manifestNames, p) }
 
+// auxiliaryDirs are directory names whose content is test input, vendored or
+// generated rather than part of the project.
+var auxiliaryDirs = []string{
+	"testdata", "fixture", "fixtures", "vendor", "node_modules", "third_party",
+}
+
+// IsAuxiliary reports whether the file p sits in a directory that holds test
+// input, vendored code or generator sources: testdata, a vendor or fixture
+// directory, or a directory whose name starts with "_" or ".".
+func IsAuxiliary(p string) bool {
+	dir, _ := path.Split(p)
+	for seg := range strings.SplitSeq(strings.TrimSuffix(dir, "/"), "/") {
+		if seg != "" && (seg[0] == '_' && seg != "__tests__" || seg[0] == '.' || slices.Contains(auxiliaryDirs, seg)) {
+			return true
+		}
+	}
+	return false
+}
+
 // IsBuild reports whether p is a Dockerfile, Makefile, justfile or GitHub
 // Actions workflow.
 func IsBuild(p string) bool {

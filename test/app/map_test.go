@@ -52,9 +52,12 @@ type mapJSON struct {
 		Tier  string `json:"tier"`
 		Files int    `json:"files"`
 	} `json:"languages"`
-	Manifests   []string `json:"manifests"`
-	Build       []string `json:"build"`
-	EntryPoints []struct {
+	Manifests        []string `json:"manifests"`
+	OtherManifests   int      `json:"otherManifests"`
+	OtherEntryPoints int      `json:"otherEntryPoints"`
+	MoreLanguages    int      `json:"moreLanguages"`
+	Build            []string `json:"build"`
+	EntryPoints      []struct {
 		Ref    string `json:"ref"`
 		Reason string `json:"reason"`
 	} `json:"entryPoints"`
@@ -424,5 +427,106 @@ func TestMapCachedOutputEqualsUncached(t *testing.T) {
 				t.Errorf("%v %s differs from the uncached run:\n%s\n---\n%s", args, tc.name, tc.got.stdout, tc.want.stdout)
 			}
 		}
+	}
+}
+
+func TestMapListsManifestsOutsideAuxiliaryDirs(t *testing.T) {
+	testcases := []struct {
+		name      string
+		extra     files
+		manifests []string
+		other     int
+	}{
+		{"nested module is listed", files{"go.mod": "module a\n", "tools/go.mod": "module a/tools\n"}, []string{"go.mod", "tools/go.mod"}, 0},
+		{"testdata", files{"go.mod": "module a\n", "pkg/testdata/m/go.mod": "module m\n"}, []string{"go.mod"}, 1},
+		{"underscore and dot directories", files{"go.mod": "module a\n", "crypto/_asm/go.mod": "module g\n", "x/_gen/go.mod": "module g\n", "x/.cache/package.json": "{}"}, []string{"go.mod"}, 3},
+		{"fixtures and third party", files{"package.json": "{}", "fixtures/f/package.json": "{}", "third_party/t/Cargo.toml": ""}, []string{"package.json"}, 2},
+		{"test directories are not auxiliary", files{"package.json": "{}", "__tests__/package.json": "{}", "tests/go.mod": "module t\n"}, []string{"package.json", "__tests__/package.json", "tests/go.mod"}, 0},
+		{"names that only contain the word", files{"go.mod": "module a\n", "mytestdata/go.mod": "module b\n", "vendored/go.mod": "module c\n"}, []string{"go.mod", "mytestdata/go.mod", "vendored/go.mod"}, 0},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			exec := cachedMap(t, fixture(t, tc.extra))
+			m := mapOf(t, exec)
+			if !slices.Equal(m.Manifests, tc.manifests) || m.OtherManifests != tc.other {
+				t.Fatalf("got %q and %d others\nwant %q and %d others", m.Manifests, m.OtherManifests, tc.manifests, tc.other)
+			}
+			line := fmt.Sprintf("+ %d in testdata or generator dirs", tc.other)
+			if got := strings.Contains(exec("map", "--budget", "100000").stdout, line); got != (tc.other > 0) {
+				t.Fatalf("text has the count line: %v, want %v", got, tc.other > 0)
+			}
+		})
+	}
+}
+
+func TestMapCountsEntryPointsInAuxiliaryDirs(t *testing.T) {
+	m := mapOf(t, cachedMap(t, fixture(t, files{
+		"cmd/tool/main.go":           "package main\n\nfunc main() {}\n",
+		"pkg/testdata/prog/main.go":  "package main\n\nfunc main() {}\n",
+		"pkg/testdata/other/main.go": "package main\n\nfunc main() {}\n",
+		"internal/_gen/generate.go":  "package main\n\nfunc main() {}\n",
+	})))
+	var refs []string
+	for _, e := range m.EntryPoints {
+		refs = append(refs, e.Ref)
+	}
+	if want := []string{"cmd/tool/main.go:3"}; !slices.Equal(refs, want) || m.OtherEntryPoints != 3 {
+		t.Fatalf("got %q and %d others, want %q and 3 others", refs, m.OtherEntryPoints, want)
+	}
+}
+
+func TestMapCapsTextExtensionsInTheSummary(t *testing.T) {
+	// The fixture has .md files too, so it has one extension more than the count.
+	testcases := []struct {
+		name       string
+		extensions int
+		more       int
+	}{
+		{"at the cap", 7, 0},
+		{"past the cap", 11, 4},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			extra := files{}
+			for i := range tc.extensions {
+				extra[fmt.Sprintf("data/f.ext%02d", i)] = "x\n"
+			}
+			exec := cachedMap(t, fixture(t, extra))
+			if got := mapOf(t, exec).MoreLanguages; got != tc.more {
+				t.Fatalf("moreLanguages %d, want %d", got, tc.more)
+			}
+			first, _, _ := strings.Cut(exec("map", "--budget", "100000").stdout, "\n")
+			if got := strings.Contains(first, fmt.Sprintf("+ %d more extensions", tc.more)); got != (tc.more > 0) {
+				t.Fatalf("summary has the remainder: %v, want %v\n%s", got, tc.more > 0, first)
+			}
+			if n := strings.Count(first, ".ext"); n > 8 {
+				t.Fatalf("summary names %d extensions: %s", n, first)
+			}
+		})
+	}
+}
+
+func TestMapLimitsEntryPointsUntilTheFullMap(t *testing.T) {
+	extra := files{}
+	for i := range 25 {
+		extra[fmt.Sprintf("cmd/c%02d/main.go", i)] = "package main\n\nfunc main() {}\n"
+	}
+	exec := cachedMap(t, fixture(t, extra))
+	if got := len(mapOf(t, exec).EntryPoints); got != 25 {
+		t.Fatalf("the full map lists %d entry points, want 25", got)
+	}
+	capped := false
+	for budget := 150; budget <= 3000 && !capped; budget += 25 {
+		res := exec("map", "--budget", fmt.Sprint(budget))
+		if res.code != 0 || !strings.Contains(res.stdout, "-- 5 more entry points") {
+			continue
+		}
+		capped = true
+		if n := strings.Count(res.stdout, "/main.go:3 package main"); n != 20 {
+			t.Fatalf("budget %d lists %d entry points, want 20:\n%s", budget, n, res.stdout)
+		}
+	}
+	if !capped {
+		t.Fatal("no budget gave the capped entry points")
 	}
 }

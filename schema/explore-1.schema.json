@@ -265,7 +265,9 @@
             }
           }
         },
+        "moreLanguages": { "type": "integer", "minimum": 1 },
         "manifests": { "type": "array", "items": { "type": "string" } },
+        "otherManifests": { "type": "integer", "minimum": 1 },
         "build": { "type": "array", "items": { "type": "string" } },
         "entryPoints": {
           "type": "array",
@@ -278,6 +280,7 @@
             }
           }
         },
+        "otherEntryPoints": { "type": "integer", "minimum": 1 },
         "tests": {
           "type": "array",
           "items": {

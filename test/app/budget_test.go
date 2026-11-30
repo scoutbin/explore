@@ -13,12 +13,12 @@ var needsBudget = regexp.MustCompile(`--budget (\d+) is too small .*, it needs a
 // for the smallest budget.
 var wide = files{"wide.go": "package w\n\nfunc " + strings.Repeat("A", 500) + "() { Target() }\n\nfunc Target() {}\n"}
 
-// manyExts is text files of forty extensions, whose summary line alone is
+// longExts is text files of extensions so long that the summary line alone is
 // longer than the smallest budget.
-func manyExts() files {
+func longExts() files {
 	f := files{}
-	for i := range 40 {
-		f["f."+strings.Repeat("x", 4)+strconv.Itoa(i)] = "text\n"
+	for i := range 10 {
+		f["f."+strings.Repeat("x", 100)+strconv.Itoa(i)] = "text\n"
 	}
 	return f
 }
@@ -39,7 +39,7 @@ func TestTooSmallBudgetNamesTheSmallestThatFits(t *testing.T) {
 		{"outline json", func(t *testing.T) string { return fixture(t, nil) }, []string{"outline", ".", "--json"}},
 		{"show text", func(t *testing.T) string { return fixture(t, files{"wide.txt": strings.Repeat("A", 2000) + "\n"}) }, []string{"show", "wide.txt"}},
 		{"show json", func(t *testing.T) string { return fixture(t, files{"big.py": bigPy()}) }, []string{"show", "big.py", "--json"}},
-		{"map text", func(t *testing.T) string { return fixture(t, manyExts()) }, []string{"map"}},
+		{"map text", func(t *testing.T) string { return fixture(t, longExts()) }, []string{"map"}},
 		{"map json", func(t *testing.T) string { return fixture(t, mapFiles) }, []string{"map", "--json"}},
 	}
 	for _, tc := range testcases {

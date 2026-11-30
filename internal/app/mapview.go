@@ -13,31 +13,65 @@ import (
 // mapResult is the one result of a map document. A section the budget cut is
 // left out.
 type mapResult struct {
-	Languages   []mapLanguage `json:"languages"`
-	Manifests   []string      `json:"manifests,omitempty"`
-	EntryPoints []mapEntry    `json:"entryPoints,omitempty"`
-	Build       []string      `json:"build,omitempty"`
-	Tests       []mapTest     `json:"tests,omitempty"`
-	Tree        []mapDir      `json:"tree,omitempty"`
-	TopFiles    []mapTop      `json:"topFiles,omitempty"`
+	Languages []mapLanguage `json:"languages"`
+	// MoreLanguages counts the text-tier extensions left out of Languages.
+	MoreLanguages int      `json:"moreLanguages,omitempty"`
+	Manifests     []string `json:"manifests,omitempty"`
+	// OtherManifests counts the manifests in testdata, vendor, fixture and
+	// generator directories, which Manifests does not list.
+	OtherManifests int        `json:"otherManifests,omitempty"`
+	EntryPoints    []mapEntry `json:"entryPoints,omitempty"`
+	// OtherEntryPoints counts the entry points in auxiliary directories, which
+	// EntryPoints does not list.
+	OtherEntryPoints int       `json:"otherEntryPoints,omitempty"`
+	Build            []string  `json:"build,omitempty"`
+	Tests            []mapTest `json:"tests,omitempty"`
+	Tree             []mapDir  `json:"tree,omitempty"`
+	TopFiles         []mapTop  `json:"topFiles,omitempty"`
 }
 
 // leadSections is the number of sections before the top files, in the order
 // they are dropped from the end.
 const leadSections = 5
 
+// maxTextLanguages is the most text-tier extensions the summary names. A large
+// repository has dozens, and the summary is never dropped.
+const maxTextLanguages = 8
+
+// maxEntryPoints is the most entry points a cut shows before the last cut,
+// which shows all. A repository of generators and tools has hundreds, and they
+// would crowd out the sections after them.
+const maxEntryPoints = 20
+
+// shownLanguages is the languages the summary names and the count of text-tier
+// extensions it leaves out. The text tier comes last and by size.
+func (m *mapModel) shownLanguages() ([]mapLanguage, int) {
+	var out []mapLanguage
+	texts := 0
+	for _, l := range m.languages {
+		if l.Tier == output.TierText {
+			if texts++; texts > maxTextLanguages {
+				continue
+			}
+		}
+		out = append(out, l)
+	}
+	return out, max(0, texts-maxTextLanguages)
+}
+
 // mapCut says how much of the map is shown: the first keep lead sections, the
-// tree down to depth levels and the first top top files. Top files are shown
-// only with all the lead sections.
-type mapCut struct{ keep, depth, top int }
+// first entries entry points, the tree down to depth levels and the first top
+// top files. Top files are shown only with all the lead sections.
+type mapCut struct{ keep, depth, top, entries int }
 
 func (m *mapModel) view(c mapCut) mapResult {
-	v := mapResult{Languages: m.languages}
+	v := mapResult{}
+	v.Languages, v.MoreLanguages = m.shownLanguages()
 	if c.keep > 0 {
-		v.Manifests = m.manifests
+		v.Manifests, v.OtherManifests = m.manifests, m.otherManifests
 	}
 	if c.keep > 1 {
-		v.EntryPoints = m.entries
+		v.EntryPoints, v.OtherEntryPoints = m.entries[:c.entries], m.otherEntries
 	}
 	if c.keep > 2 {
 		v.Build = m.build
@@ -62,22 +96,25 @@ func (v mapResult) items() int {
 
 // cuts lists the cuts of the map from the leanest to the full map, so that
 // each shows more than the one before. Trimming goes from the end: top files
-// first, then tree levels down to one, then whole sections.
+// first, then tree levels down to one, then whole sections. Entry points past
+// the first maxEntryPoints come last.
 func (m *mapModel) cuts() []mapCut {
 	deepest := 1
 	for _, d := range m.tree {
 		deepest = max(deepest, d.level)
 	}
+	entries := min(len(m.entries), maxEntryPoints)
 	var all []mapCut
 	for keep := range leadSections {
-		all = append(all, mapCut{keep: keep, depth: 1})
+		all = append(all, mapCut{keep: keep, depth: 1, entries: entries})
 	}
 	for depth := 1; depth <= deepest; depth++ {
-		all = append(all, mapCut{keep: leadSections, depth: depth})
+		all = append(all, mapCut{keep: leadSections, depth: depth, entries: entries})
 	}
 	for top := 1; top <= len(m.top); top++ {
-		all = append(all, mapCut{keep: leadSections, depth: deepest, top: top})
+		all = append(all, mapCut{keep: leadSections, depth: deepest, top: top, entries: entries})
 	}
+	all = append(all, mapCut{keep: leadSections, depth: deepest, top: len(m.top), entries: len(m.entries)})
 	cuts := all[:1]
 	shown := m.view(all[0]).items()
 	for _, c := range all[1:] {
@@ -88,15 +125,18 @@ func (m *mapModel) cuts() []mapCut {
 	return cuts
 }
 
-func (m *mapModel) summary() string {
+func (m *mapModel) summary(languages []mapLanguage, more int) string {
 	var b strings.Builder
 	b.WriteString(text.Escape(m.name) + ": " + strconv.Itoa(m.files) + " " + output.Plural(m.files, "file"))
 	for _, tier := range []string{output.TierParsed, output.TierText} {
 		var parts []string
-		for _, l := range m.languages {
+		for _, l := range languages {
 			if l.Tier == tier {
 				parts = append(parts, text.Escape(l.Name)+" "+strconv.Itoa(l.Files))
 			}
+		}
+		if tier == output.TierText && more > 0 {
+			parts = append(parts, "+ "+strconv.Itoa(more)+" more extensions")
 		}
 		if len(parts) > 0 {
 			b.WriteString("; " + tier + ": " + strings.Join(parts, ", "))
@@ -109,7 +149,7 @@ func (m *mapModel) summary() string {
 // and next is the command that shows them.
 func (m *mapModel) text(v mapResult, omitted int, next string, cov output.Coverage) string {
 	var b strings.Builder
-	b.WriteString(m.summary())
+	b.WriteString(m.summary(v.Languages, v.MoreLanguages))
 	section := func(name string, lines []string, more int, noun string) {
 		if len(lines) == 0 {
 			return
@@ -122,12 +162,19 @@ func (m *mapModel) text(v mapResult, omitted int, next string, cov output.Covera
 			b.WriteString("-- " + strconv.Itoa(more) + " more " + noun + "\n")
 		}
 	}
-	section("manifests", escaped(v.Manifests), 0, "")
+	manifests := escaped(v.Manifests)
+	if v.OtherManifests > 0 {
+		manifests = append(manifests, "+ "+strconv.Itoa(v.OtherManifests)+" in testdata or generator dirs")
+	}
+	section("manifests", manifests, 0, "")
 	entries := make([]string, len(v.EntryPoints))
 	for i, e := range v.EntryPoints {
 		entries[i] = text.Escape(e.Ref) + " " + text.Escape(e.Reason)
 	}
-	section("entry points", entries, 0, "")
+	if v.OtherEntryPoints > 0 {
+		entries = append(entries, "+ "+strconv.Itoa(v.OtherEntryPoints)+" in testdata or generator dirs")
+	}
+	section("entry points", entries, len(m.entries)-len(v.EntryPoints), "entry points")
 	section("build", escaped(v.Build), 0, "")
 	tests := make([]string, len(v.Tests))
 	for i, t := range v.Tests {
