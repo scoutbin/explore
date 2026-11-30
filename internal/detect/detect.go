@@ -4,6 +4,7 @@
 package detect
 
 import (
+	"cmp"
 	"path"
 	"slices"
 	"strings"
@@ -119,4 +120,28 @@ func containsRun(segs, run []string) bool {
 		}
 	}
 	return false
+}
+
+// TestScope says what the test file p covers: the package at Dir, or, for a
+// file below a test directory, the packages whose path is Dir joined with Rel,
+// where Rel is the path from the test directory to the file and "." for none.
+// ok is false when p is not a test file.
+func TestScope(p string) (dir, rel string, ok bool) {
+	var segs []string
+	if d := path.Dir(p); d != "." {
+		segs = strings.Split(d, "/")
+	}
+	for i := range segs {
+		for _, d := range testDirs {
+			run := strings.Split(d, "/")
+			if i+len(run) <= len(segs) && slices.Equal(segs[i:i+len(run)], run) {
+				rel = path.Join(segs[i+len(run):]...)
+				return cmp.Or(path.Join(segs[:i]...), "."), cmp.Or(rel, "."), true
+			}
+		}
+	}
+	if testPattern(p) == "" {
+		return "", "", false
+	}
+	return path.Dir(p), ".", true
 }

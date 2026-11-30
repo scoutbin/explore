@@ -31,6 +31,13 @@ type packagesJSON struct {
 		Count    int      `json:"count"`
 		Examples []string `json:"examples"`
 	} `json:"leaves"`
+	Untested struct {
+		Count int `json:"count"`
+		Top   []struct {
+			Path       string `json:"path"`
+			ImportedBy int    `json:"importedBy"`
+		} `json:"top"`
+	} `json:"untested"`
 }
 
 func (p packagesJSON) core() []string {
@@ -377,6 +384,69 @@ func TestMapConventionalEntryPoint(t *testing.T) {
 			tc.files["go.mod"] = "module example.com/m\n"
 			if got := mapOf(t, cachedMap(t, repo(t, tc.files))).entries(); !slices.Equal(got, tc.want) {
 				t.Errorf("entry points %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMapUntestedPackages(t *testing.T) {
+	const mod = "example.com/m/"
+	goTree := files{
+		"go.mod":    "module example.com/m\n",
+		"a/a.go":    goPkg("a", mod+"util", mod+"b", mod+"c", mod+"d"),
+		"b/b.go":    goPkg("b", mod+"util", mod+"c", mod+"d"),
+		"c/c.go":    goPkg("c", mod+"util"),
+		"d/d.go":    goPkg("d", mod+"util"),
+		"util/u.go": goPkg("util"),
+	}
+	with := func(extra files) files {
+		out := files{}
+		for k, v := range goTree {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	testcases := []struct {
+		name  string
+		files files
+		count int
+		top   []string
+	}{
+		{"nothing is tested", goTree, 5, []string{"util 4", "c 2", "d 2", "b 1"}},
+		{"a test file in the directory", with(files{"util/u_test.go": goPkg("util_test")}), 4, []string{"c 2", "d 2", "b 1"}},
+		{"a mirrored test directory", with(files{"test/util/u_test.go": goPkg("util_test"), "test/c/c_test.go": goPkg("c_test")}), 3, []string{"d 2", "b 1"}},
+		{"a mirrored tests directory below a parent", with(files{"x/tests/d/t.go": goPkg("t"), "tests/d/t.go": goPkg("t")}), 4, []string{"util 4", "c 2", "b 1"}},
+		{"a test file of another language kind does not count", with(files{"util/u_test.txt": "x"}), 5, []string{"util 4", "c 2", "d 2", "b 1"}},
+		{"everything tested", with(files{"util/u_test.go": goPkg("u"), "a/a_test.go": goPkg("a"), "b/b_test.go": goPkg("b"), "c/c_test.go": goPkg("c"), "d/d_test.go": goPkg("d")}), 0, nil},
+		{"javascript and python layouts", files{
+			"web/src/ui/a.js":              "import b from '../lib/b'\n",
+			"web/src/lib/b.js":             "export default 1\n",
+			"web/tests/ui/a.test.js":       "",
+			"py/core/__init__.py":          "",
+			"py/core/db.py":                "from . import models\n",
+			"py/core/models.py":            "",
+			"py/core/test_models.py":       "",
+			"py/app/__init__.py":           "",
+			"py/app/main.py":               "from core import db\n",
+			"web/src/other/__tests__/z.js": "",
+			"web/src/other/z.js":           "import b from '../lib/b'\n",
+		}, 2, []string{"web/src/lib 2"}},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := mapOf(t, cachedMap(t, repo(t, tc.files))).Packages
+			if p == nil {
+				t.Fatal("no packages in the map")
+			}
+			var top []string
+			for _, c := range p.Untested.Top {
+				top = append(top, fmt.Sprintf("%s %d", c.Path, c.ImportedBy))
+			}
+			if p.Untested.Count != tc.count || !slices.Equal(top, tc.top) {
+				t.Errorf("untested %d %q, want %d %q", p.Untested.Count, top, tc.count, tc.top)
 			}
 		})
 	}

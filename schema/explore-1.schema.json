@@ -288,7 +288,8 @@
             "core",
             "cycles",
             "entries",
-            "leaves"
+            "leaves",
+            "untested"
           ],
           "properties": {
             "count": { "type": "integer", "minimum": 1 },
@@ -321,7 +322,25 @@
             },
             "moreCycles": { "type": "integer", "minimum": 1 },
             "entries": { "$ref": "#/$defs/packageLayer" },
-            "leaves": { "$ref": "#/$defs/packageLayer" }
+            "leaves": { "$ref": "#/$defs/packageLayer" },
+            "untested": {
+              "type": "object",
+              "required": ["count", "top"],
+              "properties": {
+                "count": { "type": "integer", "minimum": 0 },
+                "top": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["path", "importedBy"],
+                    "properties": {
+                      "path": { "type": "string" },
+                      "importedBy": { "type": "integer", "minimum": 1 }
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "build": { "type": "array", "items": { "type": "string" } },

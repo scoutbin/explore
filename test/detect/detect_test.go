@@ -232,3 +232,29 @@ func TestIsPlatformFile(t *testing.T) {
 		})
 	}
 }
+
+func TestTestScope(t *testing.T) {
+	testcases := []struct {
+		path, dir, rel string
+		ok             bool
+	}{
+		{"a/b/x_test.go", "a/b", ".", true},
+		{"x_test.go", ".", ".", true},
+		{"a/web.spec.ts", "a", ".", true},
+		{"test/app/x_test.go", ".", "app", true},
+		{"web/tests/ui/deep/a.js", "web", "ui/deep", true},
+		{"a/__tests__/z.js", "a", ".", true},
+		{"tests/test_x.py", ".", ".", true},
+		{"src/test/java/A.java", ".", "java", true},
+		{"a/b/x.go", "", "", false},
+		{"a/contest/x.go", "", "", false},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.path, func(t *testing.T) {
+			dir, rel, ok := detect.TestScope(tc.path)
+			if dir != tc.dir || rel != tc.rel || ok != tc.ok {
+				t.Errorf("TestScope(%q) = %q, %q, %v, want %q, %q, %v", tc.path, dir, rel, ok, tc.dir, tc.rel, tc.ok)
+			}
+		})
+	}
+}

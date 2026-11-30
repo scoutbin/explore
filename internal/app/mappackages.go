@@ -20,6 +20,8 @@ const (
 	maxCore = 8
 	// maxCycles is the most import cycles listed.
 	maxCycles = 5
+	// maxUntested is the most untested packages named.
+	maxUntested = 5
 	// maxLayerExamples is the most packages named for the entry and leaf layers.
 	maxLayerExamples = 3
 	// partialBelow is the percentage of internal imports that must resolve for the
@@ -40,21 +42,28 @@ type (
 		Count    int      `json:"count"`
 		Examples []string `json:"examples"`
 	}
+	// mapUntested counts the packages no test covers, and names the ones
+	// imported by most packages.
+	mapUntested struct {
+		Count int       `json:"count"`
+		Top   []mapCore `json:"top"`
+	}
 	// mapPackages is the import graph between packages: directories with parsed
 	// source. Imports counts those that name something inside the file set and
 	// Resolved those that were resolved to a package.
 	mapPackages struct {
-		Count      int        `json:"count"`
-		Languages  []string   `json:"languages"`
-		Edges      int        `json:"edges"`
-		Imports    int        `json:"imports"`
-		Resolved   int        `json:"resolved"`
-		Partial    bool       `json:"partial"`
-		Core       []mapCore  `json:"core"`
-		Cycles     []mapCycle `json:"cycles"`
-		MoreCycles int        `json:"moreCycles,omitempty"`
-		Entries    mapLayer   `json:"entries"`
-		Leaves     mapLayer   `json:"leaves"`
+		Count      int         `json:"count"`
+		Languages  []string    `json:"languages"`
+		Edges      int         `json:"edges"`
+		Imports    int         `json:"imports"`
+		Resolved   int         `json:"resolved"`
+		Partial    bool        `json:"partial"`
+		Core       []mapCore   `json:"core"`
+		Cycles     []mapCycle  `json:"cycles"`
+		MoreCycles int         `json:"moreCycles,omitempty"`
+		Entries    mapLayer    `json:"entries"`
+		Leaves     mapLayer    `json:"leaves"`
+		Untested   mapUntested `json:"untested"`
 	}
 )
 
@@ -114,6 +123,20 @@ func packagesOf(files []walk.File, facts []*fileFacts, mods []graph.Module) *map
 		Entries: mapLayer{len(entries), names(entries, maxLayerExamples)},
 		Leaves:  mapLayer{len(leaves), names(leaves, maxLayerExamples)},
 	}
+	tested := testedPackages(files)
+	var untested []int
+	for i, d := range g.Dirs {
+		if !tested(d) {
+			untested = append(untested, i)
+		}
+	}
+	order(untested, fanIn)
+	p.Untested = mapUntested{Count: len(untested), Top: []mapCore{}}
+	for _, i := range untested[:min(len(untested), maxUntested)] {
+		if in[i] > 0 {
+			p.Untested.Top = append(p.Untested.Top, mapCore{g.Dirs[i], in[i]})
+		}
+	}
 	for _, i := range core[:min(len(core), maxCore)] {
 		p.Core = append(p.Core, mapCore{g.Dirs[i], in[i]})
 	}
@@ -127,6 +150,39 @@ func packagesOf(files []walk.File, facts []*fileFacts, mods []graph.Module) *map
 		p.Cycles = append(p.Cycles, cycle)
 	}
 	return p
+}
+
+// testedPackages returns whether a test covers the package in a directory: a
+// test file in it, or a test file below a test directory whose path from that
+// directory ends the package path, as test/app/x_test.go covers internal/app.
+func testedPackages(files []walk.File) func(dir string) bool {
+	type scope struct{ dir, rel string }
+	scopes := map[scope]bool{}
+	for _, f := range files {
+		if f.Lang == "" {
+			continue
+		}
+		if dir, rel, ok := detect.TestScope(f.Path); ok {
+			scopes[scope{dir, rel}] = true
+		}
+	}
+	return func(pkg string) bool {
+		if scopes[scope{pkg, "."}] {
+			return true
+		}
+		if pkg == "." {
+			return false
+		}
+		segs := strings.Split(pkg, "/")
+		for i := range segs {
+			for j := i; j < len(segs); j++ {
+				if scopes[scope{cmp.Or(path.Join(segs[:i]...), "."), path.Join(segs[j:]...)}] {
+					return true
+				}
+			}
+		}
+		return false
+	}
 }
 
 // lines is the text of the section.
@@ -167,5 +223,17 @@ func (p *mapPackages) lines() []string {
 		}
 		return s
 	}
+	untested := "untested: none"
+	if p.Untested.Count > 0 {
+		untested = "untested: " + strconv.Itoa(p.Untested.Count) + " of " + count(p.Count, "package")
+		if len(p.Untested.Top) > 0 {
+			parts := make([]string, len(p.Untested.Top))
+			for i, c := range p.Untested.Top {
+				parts[i] = text.Escape(c.Path) + " " + strconv.Itoa(c.ImportedBy)
+			}
+			untested += "; most imported: " + strings.Join(parts, ", ")
+		}
+	}
+	out = append(out, untested)
 	return append(out, label("layers")+layer(p.Entries, "entry")+", "+layer(p.Leaves, "leaf"))
 }
