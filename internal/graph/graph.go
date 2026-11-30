@@ -19,6 +19,8 @@ type Module struct {
 	Dir string
 	// Main is the entry file of a node package, relative to Dir.
 	Main string
+	// Requires are the modules a Go module requires.
+	Requires []string
 }
 
 // Node is a parsed file with the imports it declares. Constrained marks a file

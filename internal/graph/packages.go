@@ -23,6 +23,9 @@ type Packages struct {
 	// Internal counts the imports that name something inside the file set, and
 	// Resolved those of them that were resolved to a package.
 	Internal, Resolved int
+	// Dependencies are the packages from outside the set that the packages
+	// import, most used first. It is empty when the set is the standard library.
+	Dependencies []Dependency
 }
 
 // Cycle is one import cycle: Path lists package indexes and ends where it
@@ -74,10 +77,17 @@ func NewPackages(nodes []Node, mods []Module) *Packages {
 	}
 	x := newIndex(src, mods)
 	x.pyDirs, x.std = pyDirs, true
+	users := map[string]map[int]bool{}
 	for _, n := range src {
 		from := pos[path.Dir(n.Path)]
 		for _, spec := range n.Imports {
 			if !x.internal(n.Lang, spec) {
+				if name := x.dependency(n.Lang, spec); name != "" && !x.stdlib() {
+					if users[name] == nil {
+						users[name] = map[int]bool{}
+					}
+					users[name][from] = true
+				}
 				continue
 			}
 			p.Internal++
@@ -94,6 +104,10 @@ func NewPackages(nodes []Node, mods []Module) *Packages {
 			}
 		}
 	}
+	for name, from := range users {
+		p.Dependencies = append(p.Dependencies, Dependency{name, len(from)})
+	}
+	sortDependencies(p.Dependencies)
 	for i := range p.Out {
 		slices.Sort(p.Out[i])
 		p.Out[i] = slices.Compact(p.Out[i])
@@ -101,6 +115,12 @@ func NewPackages(nodes []Node, mods []Module) *Packages {
 		p.sure[i] = slices.Compact(p.sure[i])
 	}
 	return p
+}
+
+// stdlib reports whether the set holds the standard library, whose imports
+// are all of the set.
+func (x *index) stdlib() bool {
+	return slices.ContainsFunc(x.mods, func(m Module) bool { return m.Kind == "go" && m.Name == stdModule })
 }
 
 // Edges is the number of imports between packages.

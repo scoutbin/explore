@@ -258,3 +258,24 @@ func TestTestScope(t *testing.T) {
 		})
 	}
 }
+
+func TestReadGoModRequires(t *testing.T) {
+	testcases := []struct {
+		name string
+		data string
+		want []string
+	}{
+		{"block", "module m\n\nrequire (\n\tgithub.com/a/b v1.0.0\n\tgolang.org/x/net v0.1.0 // indirect\n)\n", []string{"github.com/a/b", "golang.org/x/net"}},
+		{"single line", "module m\nrequire github.com/a/b v1.0.0\n", []string{"github.com/a/b"}},
+		{"replace and exclude are not requires", "module m\n\nreplace (\n\tgithub.com/a/b => ../b\n)\nexclude github.com/c/d v1.0.0\n", nil},
+		{"commented out", "module m\n// require github.com/a/b v1\n", nil},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := detect.Read("go.mod", []byte(tc.data))
+			if m.Module == nil || m.Module.Name != "m" || !slices.Equal(m.Module.Requires, tc.want) {
+				t.Errorf("got %+v, want name m and requires %q", m.Module, tc.want)
+			}
+		})
+	}
+}

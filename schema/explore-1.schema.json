@@ -323,6 +323,24 @@
             "moreCycles": { "type": "integer", "minimum": 1 },
             "entries": { "$ref": "#/$defs/packageLayer" },
             "leaves": { "$ref": "#/$defs/packageLayer" },
+            "dependencies": {
+              "type": "object",
+              "required": ["count", "top"],
+              "properties": {
+                "count": { "type": "integer", "minimum": 1 },
+                "top": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["name", "packages"],
+                    "properties": {
+                      "name": { "type": "string" },
+                      "packages": { "type": "integer", "minimum": 1 }
+                    }
+                  }
+                }
+              }
+            },
             "untested": {
               "type": "object",
               "required": ["count", "top"],

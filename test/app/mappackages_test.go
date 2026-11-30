@@ -31,6 +31,13 @@ type packagesJSON struct {
 		Count    int      `json:"count"`
 		Examples []string `json:"examples"`
 	} `json:"leaves"`
+	Dependencies *struct {
+		Count int `json:"count"`
+		Top   []struct {
+			Name     string `json:"name"`
+			Packages int    `json:"packages"`
+		} `json:"top"`
+	} `json:"dependencies"`
 	Untested struct {
 		Count int `json:"count"`
 		Top   []struct {
@@ -449,5 +456,25 @@ func TestMapUntestedPackages(t *testing.T) {
 				t.Errorf("untested %d %q, want %d %q", p.Untested.Count, top, tc.count, tc.top)
 			}
 		})
+	}
+}
+
+func TestMapDependencies(t *testing.T) {
+	files := files{
+		"go.mod": "module example.com/m\n\nrequire (\n\tgithub.com/a/b v1.0.0\n)\n",
+		"a/a.go": goPkg("a", "example.com/m/b", "github.com/a/b/x", "fmt"),
+		"b/b.go": goPkg("b", "github.com/a/b/y", "github.com/z/z"),
+	}
+	m := mapOf(t, cachedMap(t, repo(t, files)))
+	var got []string
+	for _, d := range m.Packages.Dependencies.Top {
+		got = append(got, fmt.Sprintf("%s %d", d.Name, d.Packages))
+	}
+	if want := []string{"github.com/a/b 2", "github.com/z/z 1"}; !slices.Equal(got, want) || m.Packages.Dependencies.Count != 2 {
+		t.Errorf("dependencies %q (%d), want %q", got, m.Packages.Dependencies.Count, want)
+	}
+	text := cachedMap(t, repo(t, files))("map").stdout
+	if !strings.Contains(text, "  dependencies: 2; most used: github.com/a/b 2, github.com/z/z 1\n") {
+		t.Errorf("text lacks the dependencies line:\n%s", text)
 	}
 }

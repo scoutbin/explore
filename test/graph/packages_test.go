@@ -211,3 +211,57 @@ func TestPackageCyclesIgnoreConstrainedEdges(t *testing.T) {
 		})
 	}
 }
+
+func TestPackageDependencies(t *testing.T) {
+	goMod := graph.Module{Kind: "go", Name: "m", Requires: []string{"github.com/a/b", "github.com/a/b/v2", "golang.org/x/net"}}
+	testcases := []struct {
+		name  string
+		nodes []graph.Node
+		mods  []graph.Module
+		want  []string
+	}{
+		{
+			name: "go modules by longest require, each counted once per package, standard library left out",
+			nodes: []graph.Node{
+				node("x/a.go", "go", "github.com/a/b/pkg", "github.com/a/b/v2/pkg", "fmt", "m/y", "github.com/n/o/p/q"),
+				node("x/b.go", "go", "github.com/a/b", "golang.org/x/net/http2"),
+				node("y/y.go", "go", "github.com/a/b/sub", "golang.org/x/net/html"),
+			},
+			mods: []graph.Module{goMod},
+			want: []string{"github.com/a/b 2", "golang.org/x/net 2", "github.com/a/b/v2 1", "github.com/n/o 1"},
+		},
+		{
+			name: "javascript scoped and bare names, relative paths and built-ins left out",
+			nodes: []graph.Node{
+				node("a/i.js", "javascript", "react", "react/jsx-runtime", "@scope/pkg/deep", "./b", "node:fs", "fs/promises", "@/alias", "#int"),
+				node("b/i.ts", "typescript", "react", "path"),
+			},
+			want: []string{"react 2", "@scope/pkg 1"},
+		},
+		{
+			name: "python top-level names, standard library and relative imports left out",
+			nodes: []graph.Node{
+				node("p/a.py", "python", "requests.adapters", "os.path", "json", "__future__", ".local", "numpy"),
+				node("q/b.py", "python", "requests", "pkg.mod"),
+				node("pkg/mod.py", "python"),
+			},
+			want: []string{"requests 2", "numpy 1"},
+		},
+		{
+			name:  "the standard library has none",
+			nodes: []graph.Node{node("fmt/f.go", "go", "io", "golang.org/x/sys/cpu"), node("io/io.go", "go")},
+			mods:  []graph.Module{{Kind: "go", Name: "std"}},
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for _, d := range graph.NewPackages(tc.nodes, tc.mods).Dependencies {
+				got = append(got, fmt.Sprintf("%s %d", d.Name, d.Packages))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("dependencies %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -45,13 +45,33 @@ func Read(p string, data []byte) Manifest {
 }
 
 func readGoMod(dir string, data []byte) Manifest {
+	var m *graph.Module
+	inRequire := false
 	for line := range strings.Lines(string(data)) {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module"); ok && rest != "" && rest[0] <= ' ' {
-			name := strings.Trim(strings.TrimSpace(rest), "\"`")
-			return Manifest{Module: &graph.Module{Kind: "go", Name: name, Dir: dir}}
+		line, _, _ = strings.Cut(line, "//")
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "module"); ok && rest != "" && rest[0] <= ' ' && m == nil {
+			m = &graph.Module{Kind: "go", Name: strings.Trim(strings.TrimSpace(rest), "\"`"), Dir: dir}
+			continue
+		}
+		if m == nil {
+			continue
+		}
+		switch {
+		case line == ")":
+			inRequire = false
+		case line == "require (":
+			inRequire = true
+		case inRequire || strings.HasPrefix(line, "require ") || strings.HasPrefix(line, "require\t"):
+			if f := strings.Fields(strings.TrimPrefix(line, "require")); len(f) > 0 {
+				m.Requires = append(m.Requires, strings.Trim(f[0], "\"`"))
+			}
 		}
 	}
-	return Manifest{}
+	if m == nil {
+		return Manifest{}
+	}
+	return Manifest{Module: m}
 }
 
 func readPackageJSON(dir string, data []byte) Manifest {

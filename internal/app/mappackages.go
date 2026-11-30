@@ -22,6 +22,8 @@ const (
 	maxCycles = 5
 	// maxUntested is the most untested packages named.
 	maxUntested = 5
+	// maxDependencies is the most dependencies named.
+	maxDependencies = 8
 	// maxLayerExamples is the most packages named for the entry and leaf layers.
 	maxLayerExamples = 3
 	// partialBelow is the percentage of internal imports that must resolve for the
@@ -48,6 +50,16 @@ type (
 		Count int       `json:"count"`
 		Top   []mapCore `json:"top"`
 	}
+	mapDependency struct {
+		Name     string `json:"name"`
+		Packages int    `json:"packages"`
+	}
+	// mapDependencies counts the packages from outside the file set that the
+	// packages import, and names the ones that most packages import.
+	mapDependencies struct {
+		Count int             `json:"count"`
+		Top   []mapDependency `json:"top"`
+	}
 	// mapPackages is the import graph between packages: directories with parsed
 	// source. Imports counts those that name something inside the file set and
 	// Resolved those that were resolved to a package.
@@ -64,6 +76,8 @@ type (
 		Entries    mapLayer    `json:"entries"`
 		Leaves     mapLayer    `json:"leaves"`
 		Untested   mapUntested `json:"untested"`
+		// Dependencies is left out when no package imports one.
+		Dependencies *mapDependencies `json:"dependencies,omitempty"`
 	}
 )
 
@@ -137,6 +151,12 @@ func packagesOf(files []walk.File, facts []*fileFacts, mods []graph.Module) *map
 			p.Untested.Top = append(p.Untested.Top, mapCore{g.Dirs[i], in[i]})
 		}
 	}
+	if len(g.Dependencies) > 0 {
+		p.Dependencies = &mapDependencies{Count: len(g.Dependencies), Top: []mapDependency{}}
+		for _, d := range g.Dependencies[:min(len(g.Dependencies), maxDependencies)] {
+			p.Dependencies.Top = append(p.Dependencies.Top, mapDependency{d.Name, d.Packages})
+		}
+	}
 	for _, i := range core[:min(len(core), maxCore)] {
 		p.Core = append(p.Core, mapCore{g.Dirs[i], in[i]})
 	}
@@ -196,6 +216,13 @@ func (p *mapPackages) lines() []string {
 			parts[i] = text.Escape(c.Path) + " " + strconv.Itoa(c.ImportedBy)
 		}
 		out = append(out, "core: "+strings.Join(parts, ", "))
+	}
+	if d := p.Dependencies; d != nil {
+		parts := make([]string, len(d.Top))
+		for i, dep := range d.Top {
+			parts[i] = text.Escape(dep.Name) + " " + strconv.Itoa(dep.Packages)
+		}
+		out = append(out, "dependencies: "+strconv.Itoa(d.Count)+"; most used: "+strings.Join(parts, ", "))
 	}
 	label := func(name string) string {
 		if p.Partial {
