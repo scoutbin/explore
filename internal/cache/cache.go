@@ -226,9 +226,12 @@ func (c *Cache) Put(l lang.Language, d Digest, res symbols.File) {
 	if c == nil {
 		return
 	}
-	p := c.entryPath(l, d)
-	data := encodeEntry(res)
-	if writeAtomic(p, data) != nil {
+	c.store(c.entryPath(l, d), encodeEntry(res))
+}
+
+// store writes a cache file and counts it as written and used by this call.
+func (c *Cache) store(p string, data []byte) {
+	if len(data) > maxFileBytes || writeAtomic(p, data) != nil {
 		return
 	}
 	c.mu.Lock()

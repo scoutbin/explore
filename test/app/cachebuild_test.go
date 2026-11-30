@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,8 +62,15 @@ func TestCacheBuildMakesLaterCallsWarm(t *testing.T) {
 		t.Errorf("second build = %+v, want %+v", second, want)
 	}
 
-	// The cache of the build serves later calls: they need no write.
-	before := snapshot(t, cacheDir)
+	// The cache of the build serves later calls: they need no write, apart from
+	// the memo of a map.
+	notMemo := func(snap map[string]string) map[string]string {
+		maps.DeleteFunc(snap, func(p string, _ string) bool {
+			return strings.HasPrefix(p, filepath.Join(cacheDir, "memo")+string(filepath.Separator))
+		})
+		return snap
+	}
+	before := notMemo(snapshot(t, cacheDir))
 	for _, args := range [][]string{{"find", "Store"}, {"find", "Unstore"}, {"refs", "Store"}, {"map"}} {
 		cached := runCached(t, dir, cacheDir, testBuild, args...)
 		uncached := runCached(t, dir, cacheDir, testBuild, append(args, "--no-cache")...)
@@ -70,7 +78,7 @@ func TestCacheBuildMakesLaterCallsWarm(t *testing.T) {
 			t.Errorf("%v differs from --no-cache:\n%+v\n%+v", args, cached, uncached)
 		}
 	}
-	if after := snapshot(t, cacheDir); len(after) != len(before) {
+	if after := notMemo(snapshot(t, cacheDir)); len(after) != len(before) {
 		t.Errorf("calls after a build added %d cache files", len(after)-len(before))
 	}
 }

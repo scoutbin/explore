@@ -8,7 +8,6 @@ import (
 
 	"github.com/scoutbin/explore/internal/output"
 	"github.com/scoutbin/explore/internal/text"
-	"github.com/scoutbin/spine/cli"
 )
 
 // mapResult is the one result of a map document. A section the budget cut is
@@ -201,10 +200,10 @@ func (m *mapModel) omittedRefs(v mapResult) []string {
 	)
 }
 
-// emitMap prints the fullest cut of the map that fits the budget. A budget
+// render returns the fullest cut of the map that fits the budget. A budget
 // that cannot hold the summary is a usage error, so that the budget is never
-// exceeded. A map of no files exits 1.
-func (a *app) emitMap(r mapRequest, m *mapModel, cov output.Coverage) error {
+// exceeded.
+func (r mapRequest) render(m *mapModel, cov output.Coverage) ([]byte, error) {
 	cuts := m.cuts()
 	last := len(cuts) - 1
 	views := make([]mapResult, len(cuts))
@@ -217,7 +216,7 @@ func (a *app) emitMap(r mapRequest, m *mapModel, cov output.Coverage) error {
 		for i, v := range views {
 			raw, err := output.Raw(v)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			raws[i] = raw
 		}
@@ -249,7 +248,7 @@ func (a *app) emitMap(r mapRequest, m *mapModel, cov output.Coverage) error {
 	}
 	k := cutFor(r.opts.budget)
 	if k < 0 {
-		return tooSmall("for this output", r.opts.budget, func(budget int) bool { return cutFor(budget) >= 0 })
+		return nil, tooSmall("for this output", r.opts.budget, func(budget int) bool { return cutFor(budget) >= 0 })
 	}
 	var out []byte
 	if r.opts.json {
@@ -261,18 +260,12 @@ func (a *app) emitMap(r mapRequest, m *mapModel, cov output.Coverage) error {
 		d.Results = []json.RawMessage{raws[k]}
 		var err error
 		if out, err = d.Marshal(); err != nil {
-			return err
+			return nil, err
 		}
 	} else {
 		out = []byte(m.text(views[k], total-views[k].items(), next, cov))
 	}
-	if _, err := a.env.Stdout.Write(out); err != nil {
-		return err
-	}
-	if m.files == 0 {
-		return &cli.ExitError{Code: 1}
-	}
-	return nil
+	return out, nil
 }
 
 // next is the command that prints the full map, which is the budget the full

@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"path"
 	"path/filepath"
 	"slices"
@@ -58,6 +59,11 @@ func (a *app) mapCommand(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
+	key, memo := s.cache.MemoKey(req.memoInput(set.cov), set.files)
+	if out, ok := s.cache.GetMemo(key); memo && ok {
+		_, err := a.env.Stdout.Write(out)
+		return err
+	}
 	ctx := context.Background()
 	eng := engine.New(ctx, s.compiled)
 	defer eng.Close(ctx)
@@ -65,7 +71,32 @@ func (a *app) mapCommand(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	return a.emitMap(req, m, set.cov)
+	out, err := req.render(m, set.cov)
+	if err != nil {
+		return err
+	}
+	if _, err := a.env.Stdout.Write(out); err != nil {
+		return err
+	}
+	if m.files == 0 {
+		return &cli.ExitError{Code: 1}
+	}
+	if memo && set.cov.Skipped.Parse == 0 {
+		s.cache.PutMemo(key, out)
+	}
+	return nil
+}
+
+// memoInput is everything about the call, apart from the files, that the
+// output depends on. The coverage of the walk is part of it, because it is
+// printed and some of it counts files that are not in the file set.
+func (r mapRequest) memoInput(cov output.Coverage) []byte {
+	in, _ := json.Marshal(struct {
+		Input    output.Input
+		JSON     bool
+		Coverage output.Coverage
+	}{output.Input{Scope: r.paths, Flags: r.inputFlags()}, r.opts.json, cov})
+	return in
 }
 
 // fileFacts is what map keeps of a parsed file.
