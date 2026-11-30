@@ -672,7 +672,7 @@ func TestParallelWalkKeepsWalkOrder(t *testing.T) {
 		if max > 0 && (len(first.Files) != max || !first.Coverage.Truncated) {
 			t.Fatalf("max %d: got %d files, truncated %v", max, len(first.Files), first.Coverage.Truncated)
 		}
-		if max == 37 && first.Files[0].Path != ".gitignore" || first.Files[36].Path != "d02/s5/b.go" {
+		if max == 37 && (first.Files[0].Path != ".gitignore" || first.Files[36].Path != "d02/s5/b.go") {
 			t.Fatalf("the cap did not cut in walk order: %q", paths(first.Files))
 		}
 	}
