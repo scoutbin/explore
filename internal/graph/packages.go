@@ -16,6 +16,8 @@ type Packages struct {
 	Dirs []string
 	// Out holds, for each package, the sorted indexes of the packages it imports.
 	Out [][]int
+	// sure is Out without the edges that only constrained files make.
+	sure [][]int
 	// Langs are the languages the packages are written in, in name order.
 	Langs []string
 	// Internal counts the imports that name something inside the file set, and
@@ -65,6 +67,7 @@ func NewPackages(nodes []Node, mods []Module) *Packages {
 	}
 	p := &Packages{Dirs: slices.Sorted(maps.Keys(dirs)), Langs: slices.Sorted(maps.Keys(langs))}
 	p.Out = make([][]int, len(p.Dirs))
+	p.sure = make([][]int, len(p.Dirs))
 	pos := make(map[string]int, len(p.Dirs))
 	for i, d := range p.Dirs {
 		pos[d] = i
@@ -85,12 +88,17 @@ func NewPackages(nodes []Node, mods []Module) *Packages {
 			p.Resolved++
 			if to := pos[dir]; to != from {
 				p.Out[from] = append(p.Out[from], to)
+				if !n.Constrained {
+					p.sure[from] = append(p.sure[from], to)
+				}
 			}
 		}
 	}
 	for i := range p.Out {
 		slices.Sort(p.Out[i])
 		p.Out[i] = slices.Compact(p.Out[i])
+		slices.Sort(p.sure[i])
+		p.sure[i] = slices.Compact(p.sure[i])
 	}
 	return p
 }
@@ -116,18 +124,20 @@ func (p *Packages) FanIn() []int {
 }
 
 // Cycles returns one shortest cycle through the first package of every group
-// of packages that import each other, ordered by that package.
+// of packages that import each other, ordered by that package. Only imports of
+// files without a build constraint count: a constrained file may be left out of
+// the build that the rest of the cycle is in.
 func (p *Packages) Cycles() []Cycle {
 	var out []Cycle
-	for _, comp := range p.components() {
-		out = append(out, Cycle{Path: p.cycleThrough(comp), Size: len(comp)})
+	for _, comp := range p.components(p.sure) {
+		out = append(out, Cycle{Path: p.cycleThrough(p.sure, comp), Size: len(comp)})
 	}
 	return out
 }
 
 // components returns the strongly connected components of more than one
 // package, each in order, ordered by their first package (Tarjan).
-func (p *Packages) components() [][]int {
+func (p *Packages) components(adj [][]int) [][]int {
 	n := len(p.Dirs)
 	order, low := make([]int, n), make([]int, n)
 	onStack := make([]bool, n)
@@ -140,7 +150,7 @@ func (p *Packages) components() [][]int {
 		order[v], low[v] = next, next
 		stack = append(stack, v)
 		onStack[v] = true
-		for _, w := range p.Out[v] {
+		for _, w := range adj[v] {
 			switch {
 			case order[w] == 0:
 				visit(w)
@@ -177,14 +187,14 @@ func (p *Packages) components() [][]int {
 
 // cycleThrough is the shortest path from the first package of comp around the
 // component and back to it.
-func (p *Packages) cycleThrough(comp []int) []int {
+func (p *Packages) cycleThrough(adj [][]int, comp []int) []int {
 	start := comp[0]
 	prev := map[int]int{start: start}
 	queue := []int{start}
 	for len(queue) > 0 {
 		v := queue[0]
 		queue = queue[1:]
-		for _, w := range p.Out[v] {
+		for _, w := range adj[v] {
 			if w == start {
 				cycle := []int{start}
 				for u := v; u != start; u = prev[u] {

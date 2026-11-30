@@ -21,11 +21,13 @@ type Module struct {
 	Main string
 }
 
-// Node is a parsed file with the imports it declares.
+// Node is a parsed file with the imports it declares. Constrained marks a file
+// that a build constraint limits to some builds.
 type Node struct {
-	Path    string
-	Lang    string
-	Imports []string
+	Path        string
+	Lang        string
+	Imports     []string
+	Constrained bool
 }
 
 var (

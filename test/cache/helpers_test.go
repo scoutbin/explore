@@ -48,6 +48,7 @@ func sample() symbols.File {
 		References: []symbols.Reference{{Kind: "call", Name: "open", Line: 12}},
 		Imports:    []symbols.Import{{Path: "fmt", Line: 1}},
 		Partial:    true,
+		Build:      symbols.BuildTagged,
 	}
 }
 

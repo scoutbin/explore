@@ -220,3 +220,37 @@ func TestSignatureGap(t *testing.T) {
 		})
 	}
 }
+
+func TestGoBuildConstraint(t *testing.T) {
+	testcases := []struct {
+		name string
+		lang string
+		src  string
+		want symbols.Build
+	}{
+		{"none", "go", "package p\n", symbols.BuildAll},
+		{"ignore", "go", "//go:build ignore\n\npackage p\n", symbols.BuildIgnored},
+		{"ignore after a license comment", "go", "// Copyright.\n\n//go:build ignore\n\npackage p\n", symbols.BuildIgnored},
+		{"legacy ignore", "go", "// +build ignore\n\npackage p\n", symbols.BuildIgnored},
+		{"go:build wins over the legacy line", "go", "//go:build linux\n// +build ignore\n\npackage p\n", symbols.BuildTagged},
+		{"system", "go", "//go:build linux\n\npackage p\n", symbols.BuildTagged},
+		{"ignore with another tag", "go", "//go:build ignore && linux\n\npackage p\n", symbols.BuildTagged},
+		{"negated ignore", "go", "//go:build !ignore\n\npackage p\n", symbols.BuildTagged},
+		{"legacy alternatives", "go", "// +build ignore linux\n\npackage p\n", symbols.BuildTagged},
+		{"no blank line before the package clause", "go", "//go:build ignore\npackage p\n", symbols.BuildAll},
+		{"after the package clause", "go", "package p\n\n//go:build ignore\n\nvar x int\n", symbols.BuildAll},
+		{"other languages carry none", "python", "#go:build ignore\n\nimport os\n", symbols.BuildAll},
+	}
+	rt := newRuntime(t)
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			l, ok := lang.ByID(tc.lang)
+			if !ok {
+				t.Fatalf("unknown language %s", tc.lang)
+			}
+			if got := extract(t, rt, l, []byte(tc.src)).Build; got != tc.want {
+				t.Errorf("build = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}

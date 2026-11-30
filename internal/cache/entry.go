@@ -5,7 +5,7 @@ import (
 	"github.com/scoutbin/explore/internal/text"
 )
 
-const entryMagic = "exs3"
+const entryMagic = "exs4"
 
 // The smallest encoded size of each list item, which bounds its count.
 const (
@@ -17,6 +17,7 @@ const (
 func encodeEntry(f symbols.File) []byte {
 	var w writer
 	w.flag(f.Partial)
+	w.uvarint(uint64(f.Build))
 	w.uvarint(uint64(len(f.Symbols)))
 	for _, s := range f.Symbols {
 		w.uvarint(uint64(s.Kind))
@@ -52,7 +53,7 @@ func decodeEntry(data []byte) (symbols.File, error) {
 		return symbols.File{}, err
 	}
 	r := reader{b: payload}
-	f := symbols.File{Partial: r.flag()}
+	f := symbols.File{Partial: r.flag(), Build: symbols.Build(r.uvarint(uint64(symbols.BuildIgnored)))}
 	f.Symbols = list[symbols.Symbol](r.count(minSymbol))
 	for i := range f.Symbols {
 		s := &f.Symbols[i]

@@ -10,6 +10,7 @@ import (
 	"github.com/scoutbin/explore/internal/detect"
 	"github.com/scoutbin/explore/internal/graph"
 	"github.com/scoutbin/explore/internal/output"
+	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
 )
@@ -57,14 +58,18 @@ type (
 	}
 )
 
+// ignoredByBuild reports whether no normal build compiles the file.
+func ignoredByBuild(f *fileFacts) bool { return f != nil && f.build == symbols.BuildIgnored }
+
 // packagesOf links the packages of the parsed files, or returns nil when no
 // import names anything inside the file set. Test files and files in auxiliary
 // directories are left out, as are the modules declared there.
 func packagesOf(files []walk.File, facts []*fileFacts, mods []graph.Module) *mapPackages {
 	var nodes []graph.Node
 	for i, f := range files {
-		if graph.PackageLang(f.Lang) && !detect.IsTest(f.Path) && !detect.IsAuxiliary(f.Path) {
-			nodes = append(nodes, graph.Node{Path: f.Path, Lang: f.Lang, Imports: facts[i].imports})
+		if graph.PackageLang(f.Lang) && !detect.IsTest(f.Path) && !detect.IsAuxiliary(f.Path) && !ignoredByBuild(facts[i]) {
+			nodes = append(nodes, graph.Node{Path: f.Path, Lang: f.Lang, Imports: facts[i].imports,
+				Constrained: facts[i].build != symbols.BuildAll || facts[i].platform})
 		}
 	}
 	mods = slices.DeleteFunc(slices.Clone(mods), func(m graph.Module) bool { return detect.IsAuxiliary(path.Join(m.Dir, "x")) })

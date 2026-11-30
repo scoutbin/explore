@@ -179,3 +179,35 @@ func TestPackageCyclesAndFanIn(t *testing.T) {
 		})
 	}
 }
+
+func TestPackageCyclesIgnoreConstrainedEdges(t *testing.T) {
+	goMod := []graph.Module{{Kind: "go", Name: "m"}}
+	constrained := func(path string, imports ...string) graph.Node {
+		n := node(path, "go", imports...)
+		n.Constrained = true
+		return n
+	}
+	testcases := []struct {
+		name       string
+		nodes      []graph.Node
+		cycles     int
+		edges      int
+		fanInOfOne int
+	}{
+		{"constrained file on one edge", []graph.Node{node("a/a.go", "go", "m/b"), constrained("b/b.go", "m/a")}, 0, 2, 1},
+		{"constrained files on every edge", []graph.Node{constrained("a/a.go", "m/b"), constrained("b/b.go", "m/a")}, 0, 2, 1},
+		{"an unconstrained file beside a constrained one",
+			[]graph.Node{node("a/a.go", "go", "m/b"), node("b/b.go", "go", "m/a"), constrained("b/b_linux.go", "m/a")}, 1, 2, 1},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := graph.NewPackages(tc.nodes, goMod)
+			if got := len(p.Cycles()); got != tc.cycles {
+				t.Errorf("cycles = %d, want %d", got, tc.cycles)
+			}
+			if p.Edges() != tc.edges || p.FanIn()[0] != tc.fanInOfOne {
+				t.Errorf("edges = %d, fan-in of a = %d, want %d and %d", p.Edges(), p.FanIn()[0], tc.edges, tc.fanInOfOne)
+			}
+		})
+	}
+}

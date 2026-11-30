@@ -209,3 +209,26 @@ func TestRead(t *testing.T) {
 		})
 	}
 }
+
+func TestIsPlatformFile(t *testing.T) {
+	testcases := []struct {
+		path string
+		want bool
+	}{
+		{"a/file_linux.go", true},
+		{"a/file_linux_arm64.go", true},
+		{"a/file_arm64.go", true},
+		{"a/file_windows_test.go", true},
+		{"a/linux.go", false},
+		{"a/file_unix.go", false},
+		{"a/file.go", false},
+		{"a/my_file.go", false},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.path, func(t *testing.T) {
+			if got := detect.IsPlatformFile(tc.path); got != tc.want {
+				t.Errorf("IsPlatformFile(%q) = %v, want %v", tc.path, got, tc.want)
+			}
+		})
+	}
+}

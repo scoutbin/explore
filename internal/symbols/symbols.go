@@ -103,6 +103,8 @@ type File struct {
 	References []Reference
 	Imports    []Import
 	Partial    bool
+	// Build is the build constraint of a Go file.
+	Build Build
 }
 
 // Extract parses src with inst, which holds the grammar of l, and runs the tags query of l.
@@ -139,6 +141,9 @@ func extractTree(ctx context.Context, inst *wasm.Instance, l lang.Language, tree
 	}
 	f := b.finish()
 	f.Partial = partial
+	if l.ID == "go" {
+		f.Build = goBuild(src)
+	}
 	if err := b.shapes(ctx, inst, tree, f.Symbols); err != nil {
 		return File{}, err
 	}

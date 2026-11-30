@@ -106,6 +106,10 @@ type fileFacts struct {
 	top     []symbols.Symbol
 	defines map[string]bool
 	partial bool
+	// build is the build constraint of a Go file, and platform is set when the
+	// file name limits it to a system or an architecture.
+	build    symbols.Build
+	platform bool
 }
 
 // entryNames are the symbol names the entry point rules ask a file to define.
@@ -120,7 +124,7 @@ var entryNames = func() map[string]bool {
 }()
 
 func factsOf(f walk.File, res *symbols.File) *fileFacts {
-	facts := &fileFacts{partial: res.Partial, defines: map[string]bool{}}
+	facts := &fileFacts{partial: res.Partial, defines: map[string]bool{}, build: res.Build, platform: f.Lang == "go" && detect.IsPlatformFile(f.Path)}
 	for _, imp := range res.Imports {
 		facts.imports = append(facts.imports, imp.Path)
 	}
@@ -324,7 +328,7 @@ func (r mapRequest) entryPoints(ctx context.Context, s *session, files []walk.Fi
 	for _, rule := range detect.Rules {
 		var candidates []walk.File
 		for _, f := range files {
-			if rule.Applies(f.Path, f.Lang) && (rule.Symbol == "" || facts[f.Path] != nil && facts[f.Path].defines[rule.Symbol]) {
+			if rule.Applies(f.Path, f.Lang) && !ignoredByBuild(facts[f.Path]) && (rule.Symbol == "" || facts[f.Path] != nil && facts[f.Path].defines[rule.Symbol]) {
 				candidates = append(candidates, f)
 			}
 		}

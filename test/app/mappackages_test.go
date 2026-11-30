@@ -244,3 +244,119 @@ func TestMapPackagesFollowTheFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestMapBuildConstraints(t *testing.T) {
+	const mod = "example.com/m/"
+	goMain := func(constraint string, imports ...string) string {
+		return constraint + goPkg("main", imports...) + "\nfunc main() {}\n"
+	}
+	base := files{"go.mod": "module example.com/m\n", "cmd/x/main.go": goMain("")}
+	with := func(extra files) files {
+		out := files{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	testcases := []struct {
+		name    string
+		files   files
+		edges   int
+		cycles  []string
+		entries []string
+	}{
+		{
+			name: "a generator tagged ignore does not close a cycle or become an entry point",
+			files: with(files{
+				"a/a.go":   goPkg("a", mod+"b"),
+				"b/b.go":   goPkg("b"),
+				"b/gen.go": goMain("//go:build ignore\n\n", mod+"a"),
+			}),
+			edges:   1,
+			entries: []string{"cmd/x/main.go"},
+		},
+		{
+			name: "the legacy ignore constraint is read too",
+			files: with(files{
+				"a/a.go":   goPkg("a", mod+"b"),
+				"b/b.go":   goPkg("b"),
+				"b/gen.go": goMain("// +build ignore\n\n", mod+"a"),
+			}),
+			edges:   1,
+			entries: []string{"cmd/x/main.go"},
+		},
+		{
+			name: "a constraint comment not followed by a blank line is no constraint",
+			files: with(files{
+				"a/a.go": goPkg("a", mod+"b"),
+				"b/b.go": goPkg("b", mod+"a"),
+				"b/c.go": "//go:build ignore\npackage b\n",
+			}),
+			edges:   2,
+			cycles:  []string{"a -> b -> a (2)"},
+			entries: []string{"cmd/x/main.go"},
+		},
+		{
+			name: "a cycle made through a file tagged for a system is not reported",
+			files: with(files{
+				"a/a.go": goPkg("a", mod+"b"),
+				"b/b.go": "//go:build windows\n\n" + goPkg("b", mod+"a"),
+			}),
+			edges:   2,
+			entries: []string{"cmd/x/main.go"},
+		},
+		{
+			name: "a cycle made through a file named for a system is not reported",
+			files: with(files{
+				"a/a_linux.go":   goPkg("a", mod+"b"),
+				"b/b_windows.go": goPkg("b", mod+"a"),
+			}),
+			edges:   2,
+			entries: []string{"cmd/x/main.go"},
+		},
+		{
+			name: "a cycle with an unconstrained file on every edge is reported",
+			files: with(files{
+				"a/a.go":       goPkg("a", mod+"b"),
+				"b/b.go":       goPkg("b", mod+"a"),
+				"b/b_linux.go": goPkg("b", mod+"a"),
+			}),
+			edges:   2,
+			cycles:  []string{"a -> b -> a (2)"},
+			entries: []string{"cmd/x/main.go"},
+		},
+		{
+			name: "a javascript cycle is reported",
+			files: files{
+				"a/index.js": "import b from '../b'\n",
+				"b/index.js": "import a from '../a'\n",
+			},
+			edges:  2,
+			cycles: []string{"a -> b -> a (2)"},
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := mapOf(t, cachedMap(t, repo(t, tc.files)))
+			if m.Packages == nil {
+				t.Fatal("no packages in the map")
+			}
+			if m.Packages.Edges != tc.edges {
+				t.Errorf("edges %d, want %d", m.Packages.Edges, tc.edges)
+			}
+			if got := m.Packages.cycles(); !slices.Equal(got, tc.cycles) {
+				t.Errorf("cycles %q, want %q", got, tc.cycles)
+			}
+			var got []string
+			for _, e := range m.EntryPoints {
+				got = append(got, e.Ref[:strings.LastIndex(e.Ref, ":")])
+			}
+			if !slices.Equal(got, tc.entries) {
+				t.Errorf("entry points %q, want %q", got, tc.entries)
+			}
+		})
+	}
+}

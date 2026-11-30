@@ -241,11 +241,11 @@ func uvarints(vals ...uint64) []byte {
 func TestCorruptShapeIsAMiss(t *testing.T) {
 	zeros := make([]byte, 8)
 	entry := func(parts ...[]byte) []byte {
-		payload := append([]byte{0}, uvarints(1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0)...)
+		payload := append([]byte{0, 0}, uvarints(1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0)...)
 		for _, b := range parts {
 			payload = append(payload, b...)
 		}
-		return seal("exs3", append(payload, uvarints(0, 0)...))
+		return seal("exs4", append(payload, uvarints(0, 0)...))
 	}
 	gram := func(g uint32) []byte { return binary.LittleEndian.AppendUint32(nil, g) }
 	testcases := []struct {
