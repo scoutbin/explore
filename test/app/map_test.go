@@ -62,6 +62,14 @@ type mapJSON struct {
 		Ref    string `json:"ref"`
 		Reason string `json:"reason"`
 	} `json:"entryPoints"`
+	Duplicates *struct {
+		Groups    int `json:"groups"`
+		Functions int `json:"functions"`
+		Largest   []struct {
+			Copies int      `json:"copies"`
+			Refs   []string `json:"refs"`
+		} `json:"largest"`
+	} `json:"duplicates"`
 	Tests []struct {
 		Pattern string `json:"pattern"`
 		Files   int    `json:"files"`

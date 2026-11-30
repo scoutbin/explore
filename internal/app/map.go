@@ -106,6 +106,8 @@ type fileFacts struct {
 	top     []symbols.Symbol
 	defines map[string]bool
 	partial bool
+	// bodies are the functions large enough to be compared for duplicates.
+	bodies []duplicateBody
 	// build is the build constraint of a Go file, and platform is set when the
 	// file name limits it to a system or an architecture.
 	build    symbols.Build
@@ -131,6 +133,9 @@ func factsOf(f walk.File, res *symbols.File) *fileFacts {
 	var sites []rank.Site
 	for i := range res.Symbols {
 		sym := &res.Symbols[i]
+		if sym.Kind.Callable() && sym.Shape.Size >= minDuplicateSize {
+			facts.bodies = append(facts.bodies, duplicateBody{qualified(*sym), sym.StartLine, sym.Shape.Whole, sym.Shape.Size})
+		}
 		if entryNames[sym.Name] {
 			facts.defines[sym.Name] = true
 		}
@@ -203,6 +208,7 @@ type mapModel struct {
 	otherEntries int
 	build        []string
 	tests        []mapTest
+	duplicates   *mapDuplicates
 	tree         []mapDir
 	top          []mapTop
 }
@@ -264,6 +270,7 @@ func (r mapRequest) survey(ctx context.Context, s *session, eng *engine.Engine, 
 	m.tree = r.tree(set.files, facts)
 	mods := moduleList(manifests)
 	m.packages = packagesOf(live, liveFacts, mods)
+	m.duplicates = duplicatesOf(live, liveFacts)
 	m.top = rankFiles(live, liveFacts, mods)
 	return m, nil
 }

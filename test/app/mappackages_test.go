@@ -478,3 +478,44 @@ func TestMapDependencies(t *testing.T) {
 		t.Errorf("text lacks the dependencies line:\n%s", text)
 	}
 }
+
+func TestMapDuplicates(t *testing.T) {
+	body := func(name, a, b string) string {
+		return "func " + name + "(" + a + ", " + b + " int) int {\n\tx := " + a + " + " + b + "\n\ty := x * 2\n\tif y > 10 {\n\t\ty = y - 1\n\t}\n" +
+			"\tfor i := 0; i < y; i++ {\n\t\tx += i\n\t}\n\treturn x + y\n}\n"
+	}
+	other := "func Other(a, b int) int {\n\tx := a + b\n\ty := x * 2\n\tif y > 10 {\n\t\ty = y - 1\n\t}\n\twhile := 0\n\tfor i := 0; i < y; i++ {\n\t\tx -= i\n\t\twhile++\n\t}\n\treturn x - y + while\n}\n"
+	small := "func Get(a int) int { return a }\n"
+	testcases := []struct {
+		name   string
+		files  files
+		groups int
+		funcs  int
+		first  []string
+	}{
+		{"same structure under other names and files", files{"a/a.go": "package a\n\n" + body("One", "p", "q") + body("Two", "r", "s"), "b/b.go": "package b\n\n" + body("Three", "m", "n")}, 1, 3,
+			[]string{"a/a.go#One", "a/a.go#Two", "b/b.go#Three"}},
+		{"a different structure is no copy", files{"a/a.go": "package a\n\n" + body("One", "p", "q") + other}, 0, 0, nil},
+		{"small bodies are not compared", files{"a/a.go": "package a\n\n" + small + strings.ReplaceAll(small, "Get", "Get2")}, 0, 0, nil},
+		{"tests and auxiliary directories are left out", files{"a/a.go": "package a\n\n" + body("One", "p", "q"), "a/a_test.go": "package a\n\n" + body("T", "p", "q"), "a/testdata/x.go": "package x\n\n" + body("X", "p", "q")}, 0, 0, nil},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			exec := cachedMap(t, repo(t, tc.files))
+			d := mapOf(t, exec).Duplicates
+			if tc.groups == 0 {
+				if d != nil {
+					t.Fatalf("unexpected duplicates %+v", *d)
+				}
+				return
+			}
+			if d == nil || d.Groups != tc.groups || d.Functions != tc.funcs || len(d.Largest) != 1 || !slices.Equal(d.Largest[0].Refs, tc.first) {
+				t.Fatalf("got %+v, want %d groups, %d functions, refs %q", d, tc.groups, tc.funcs, tc.first)
+			}
+			want := "duplicates:\n  1 group, 3 functions\n  largest: " + strings.Join(tc.first, ", ") + " (3 copies)\n"
+			if text := exec("map").stdout; !strings.Contains(text, want) {
+				t.Errorf("text lacks %q:\n%s", want, text)
+			}
+		})
+	}
+}

@@ -385,6 +385,25 @@
             }
           }
         },
+        "duplicates": {
+          "type": "object",
+          "required": ["groups", "functions", "largest"],
+          "properties": {
+            "groups": { "type": "integer", "minimum": 1 },
+            "functions": { "type": "integer", "minimum": 2 },
+            "largest": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["copies", "refs"],
+                "properties": {
+                  "copies": { "type": "integer", "minimum": 2 },
+                  "refs": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
         "tree": {
           "type": "array",
           "items": {

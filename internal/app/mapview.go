@@ -24,16 +24,17 @@ type mapResult struct {
 	EntryPoints    []mapEntry   `json:"entryPoints,omitempty"`
 	// OtherEntryPoints counts the entry points in auxiliary directories, which
 	// EntryPoints does not list.
-	OtherEntryPoints int       `json:"otherEntryPoints,omitempty"`
-	Build            []string  `json:"build,omitempty"`
-	Tests            []mapTest `json:"tests,omitempty"`
-	Tree             []mapDir  `json:"tree,omitempty"`
-	TopFiles         []mapTop  `json:"topFiles,omitempty"`
+	OtherEntryPoints int            `json:"otherEntryPoints,omitempty"`
+	Build            []string       `json:"build,omitempty"`
+	Tests            []mapTest      `json:"tests,omitempty"`
+	Duplicates       *mapDuplicates `json:"duplicates,omitempty"`
+	Tree             []mapDir       `json:"tree,omitempty"`
+	TopFiles         []mapTop       `json:"topFiles,omitempty"`
 }
 
 // leadSections is the number of sections before the top files, in the order
 // they are dropped from the end.
-const leadSections = 6
+const leadSections = 7
 
 // maxTextLanguages is the most text-tier extensions the summary names. A large
 // repository has dozens, and the summary is never dropped.
@@ -84,6 +85,9 @@ func (m *mapModel) view(c mapCut) mapResult {
 		v.Tests = m.tests
 	}
 	if c.keep > 5 {
+		v.Duplicates = m.duplicates
+	}
+	if c.keep > 6 {
 		for _, d := range m.tree {
 			if d.level <= c.depth {
 				v.Tree = append(v.Tree, d)
@@ -98,6 +102,9 @@ func (v mapResult) items() int {
 	n := 0
 	if v.Packages != nil {
 		n = 1
+	}
+	if v.Duplicates != nil {
+		n++
 	}
 	return n + len(v.Manifests) + len(v.EntryPoints) + len(v.Build) + len(v.Tests) + len(v.Tree) + len(v.TopFiles)
 }
@@ -192,6 +199,9 @@ func (m *mapModel) text(v mapResult, omitted int, next string, cov output.Covera
 		tests[i] = text.Escape(t.Pattern) + " " + strconv.Itoa(t.Files) + " " + output.Plural(t.Files, "file")
 	}
 	section("tests", tests, 0, "")
+	if v.Duplicates != nil {
+		section("duplicates", v.Duplicates.lines(), 0, "")
+	}
 	tree := make([]string, len(v.Tree))
 	for i, d := range v.Tree {
 		tree[i] = text.Escape(d.Path) + "/ " + strconv.Itoa(d.Files) + " " + output.Plural(d.Files, "file") + symbolList(": ", d.Symbols)
@@ -252,12 +262,17 @@ func (m *mapModel) omittedRefs(v mapResult) []string {
 	if m.packages != nil && v.Packages == nil {
 		packages = []string{"packages"}
 	}
+	var duplicates []string
+	if m.duplicates != nil && v.Duplicates == nil {
+		duplicates = []string{"duplicates"}
+	}
 	return slices.Concat(
 		notShown(m.manifests, v.Manifests, id),
 		packages,
 		notShown(m.entries, v.EntryPoints, func(e mapEntry) string { return e.Ref }),
 		notShown(m.build, v.Build, id),
 		notShown(m.tests, v.Tests, func(t mapTest) string { return t.Pattern }),
+		duplicates,
 		notShown(m.tree, v.Tree, func(d mapDir) string { return d.Path }),
 		notShown(m.top, v.TopFiles, func(t mapTop) string { return t.Path }),
 	)
