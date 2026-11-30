@@ -361,11 +361,23 @@ func (r mapRequest) entryPoints(ctx context.Context, s *session, files []walk.Fi
 			}
 		}
 	}
+	var cmdDirs []string
+	cmdFile := map[string]string{}
 	for _, f := range files {
 		dir := detect.CmdDir(f.Path)
-		if dir != "" && !slices.ContainsFunc(all, func(e found) bool { return strings.HasPrefix(e.path, dir+"/") }) {
-			all = append(all, found{f.Path, 0, "cmd/<name>"})
+		if dir == "" || detect.IsTest(f.Path) || slices.ContainsFunc(all, func(e found) bool { return strings.HasPrefix(e.path, dir+"/") }) {
+			continue
 		}
+		cur, ok := cmdFile[dir]
+		if !ok {
+			cmdDirs = append(cmdDirs, dir)
+		}
+		if !ok || !isMainFile(cur) && isMainFile(f.Path) {
+			cmdFile[dir] = f.Path
+		}
+	}
+	for _, dir := range cmdDirs {
+		all = append(all, found{cmdFile[dir], 0, "cmd/<name>"})
 	}
 	var out []mapEntry
 	other := 0
@@ -382,6 +394,12 @@ func (r mapRequest) entryPoints(ctx context.Context, s *session, files []walk.Fi
 		}
 	}
 	return out, other, nil
+}
+
+// isMainFile reports whether p is named main, whatever its extension.
+func isMainFile(p string) bool {
+	base := path.Base(p)
+	return strings.TrimSuffix(base, path.Ext(base)) == "main"
 }
 
 // lineRefOf is the ref of a line, or of the file when there is no line.

@@ -360,3 +360,24 @@ func TestMapBuildConstraints(t *testing.T) {
 		})
 	}
 }
+
+func TestMapConventionalEntryPoint(t *testing.T) {
+	testcases := []struct {
+		name  string
+		files files
+		want  []string
+	}{
+		{"a test file is no entry point", files{"cmd/api/api_test.go": goPkg("main"), "cmd/api/x.go": goPkg("api")}, []string{"cmd/api/x.go cmd/<name>"}},
+		{"a directory with only tests is none", files{"cmd/api/api_test.go": goPkg("main")}, nil},
+		{"main wins over an earlier file", files{"cmd/t/a.go": goPkg("t"), "cmd/t/main.go": goPkg("t")}, []string{"cmd/t/main.go cmd/<name>"}},
+		{"without main the first file is used", files{"cmd/t/b.go": goPkg("t"), "cmd/t/a.go": goPkg("t")}, []string{"cmd/t/a.go cmd/<name>"}},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.files["go.mod"] = "module example.com/m\n"
+			if got := mapOf(t, cachedMap(t, repo(t, tc.files))).entries(); !slices.Equal(got, tc.want) {
+				t.Errorf("entry points %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
