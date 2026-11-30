@@ -159,17 +159,17 @@ func (o *outliner) build(ctx context.Context, s *session, eng *engine.Engine, ta
 
 func (a *app) emitOutline(o *outliner) error {
 	avail := len(o.entries) - min(o.offset, len(o.entries))
-	var renderErr error
-	k, ok := output.Fit(avail, o.opts.budget, func(k int) int {
-		b, err := o.render(k, 0)
-		renderErr = err
-		return len(b)
-	})
-	if renderErr != nil {
-		return renderErr
+	k, ok, err := o.fit(avail)
+	if err != nil {
+		return err
 	}
-	if !ok || (avail > 0 && k == 0) {
-		return usage("--budget %d is too small for this output, raise it", o.opts.budget)
+	if !ok {
+		return tooSmall("for this output", o.opts.budget, func(budget int) bool {
+			q := *o
+			q.opts.budget = budget
+			_, ok, _ := q.fit(avail)
+			return ok
+		})
 	}
 	refs := 0
 	if o.opts.json && k < avail {
@@ -195,6 +195,18 @@ func (a *app) emitOutline(o *outliner) error {
 		return &cli.ExitError{Code: 1}
 	}
 	return nil
+}
+
+// omittedRefs is the number of refs the entries after the first k have.
+// fit is how many entries of the page the budget holds. ok is false when it
+// cannot hold even the first.
+func (o *outliner) fit(avail int) (k int, ok bool, err error) {
+	k, ok = output.Fit(avail, o.opts.budget, func(k int) int {
+		b, e := o.render(k, 0)
+		err = e
+		return len(b)
+	})
+	return k, ok && (avail == 0 || k > 0), err
 }
 
 // omittedRefs is the number of refs the entries after the first k have.

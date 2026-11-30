@@ -141,6 +141,12 @@ func usage(format string, args ...any) error {
 	return &failure{code: output.CodeUsage, msg: fmt.Sprintf(format, args...)}
 }
 
+// tooSmall is the usage error for a budget that cannot hold the output. It
+// names the smallest budget at which fits holds, so that raising to it works.
+func tooSmall(what string, budget int, fits func(budget int) bool) error {
+	return usage("--budget %d is too small %s, it needs at least %d", budget, what, output.SmallestBudget(fits))
+}
+
 func noPath(arg string) error {
 	return &failure{code: output.CodePath, msg: fmt.Sprintf("no such path: %q", arg), missing: true}
 }

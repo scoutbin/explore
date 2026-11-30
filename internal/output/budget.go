@@ -32,3 +32,29 @@ func Fit(n, limit int, cost func(k int) int) (k int, ok bool) {
 	}
 	return k, true
 }
+
+// searchLimit bounds SmallestBudget, far above any output a call can print.
+const searchLimit = 1 << 40
+
+// SmallestBudget returns the least budget of at least MinBudget for which fits
+// reports true. fits must be monotone: true at a budget means true at every
+// larger one. It stops at searchLimit, so a fits that is never true ends the
+// search instead of hanging it.
+func SmallestBudget(fits func(budget int) bool) int {
+	hi := MinBudget
+	for hi < searchLimit && !fits(hi) {
+		hi *= 2
+	}
+	if hi == MinBudget {
+		return hi
+	}
+	lo := hi / 2
+	for hi-lo > 1 {
+		if mid := lo + (hi-lo)/2; fits(mid) {
+			hi = mid
+		} else {
+			lo = mid
+		}
+	}
+	return hi
+}

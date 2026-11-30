@@ -240,12 +240,16 @@ func (a *app) emitMap(r mapRequest, m *mapModel, cov output.Coverage) error {
 	// The footer of a cut can make it larger than a fuller cut that needs none,
 	// so the search goes from the full map down instead of stopping at the
 	// first cut that does not fit.
-	k := last
-	for k >= 0 && output.Tokens(size(r.opts.budget, k, next, nil)) > r.opts.budget {
-		k--
+	cutFor := func(budget int) int {
+		k := last
+		for k >= 0 && output.Tokens(size(budget, k, next, nil)) > budget {
+			k--
+		}
+		return k
 	}
+	k := cutFor(r.opts.budget)
 	if k < 0 {
-		return usage("--budget %d is too small for this output, raise it", r.opts.budget)
+		return tooSmall("for this output", r.opts.budget, func(budget int) bool { return cutFor(budget) >= 0 })
 	}
 	var out []byte
 	if r.opts.json {

@@ -73,6 +73,35 @@ type shown struct {
 }
 
 func (a *app) emitShow(v *view, blocks []*block) error {
+	out, done, tooSmallFor, err := v.compose(blocks)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		what := "for this output"
+		if tooSmallFor != "" {
+			what = "to show " + tooSmallFor
+		}
+		return tooSmall(what, v.opts.budget, func(budget int) bool {
+			w := *v
+			w.opts.budget = budget
+			out, _, _, _ := w.compose(blocks)
+			return out != nil
+		})
+	}
+	if _, err := a.env.Stdout.Write(out); err != nil {
+		return err
+	}
+	if done == 0 {
+		return &cli.ExitError{Code: 1}
+	}
+	return nil
+}
+
+// compose is the output that shows as much of blocks as the budget holds, and
+// how many blocks it shows. out is nil when the budget cannot hold the first
+// block, whose selector is then returned, or the output around it.
+func (v *view) compose(blocks []*block) (out []byte, shownCount int, short string, err error) {
 	preps := make([]*prepared, len(blocks))
 	for i, b := range blocks {
 		preps[i] = v.prepare(b)
@@ -90,7 +119,7 @@ func (a *app) emitShow(v *view, blocks []*block) error {
 		segs, size, ok := v.layout(p, limit-v.overhead(rest)-used-sep)
 		if !ok {
 			if i == 0 {
-				return usage("--budget %d is too small to show %s, raise it", v.opts.budget, p.sel.raw)
+				return nil, 0, p.sel.raw, nil
 			}
 			omitted = preps[i:]
 			break
@@ -103,7 +132,7 @@ func (a *app) emitShow(v *view, blocks []*block) error {
 		for refs < len(omitted) {
 			out, err := v.render(done, omitted, refs+1)
 			if err != nil {
-				return err
+				return nil, 0, "", err
 			}
 			if output.Tokens(len(out)) > v.opts.budget {
 				break
@@ -111,20 +140,11 @@ func (a *app) emitShow(v *view, blocks []*block) error {
 			refs++
 		}
 	}
-	out, err := v.render(done, omitted, refs)
-	if err != nil {
-		return err
+	out, err = v.render(done, omitted, refs)
+	if err != nil || output.Tokens(len(out)) > v.opts.budget {
+		return nil, 0, "", err
 	}
-	if output.Tokens(len(out)) > v.opts.budget {
-		return usage("--budget %d is too small for this output, raise it", v.opts.budget)
-	}
-	if _, err := a.env.Stdout.Write(out); err != nil {
-		return err
-	}
-	if len(done) == 0 {
-		return &cli.ExitError{Code: 1}
-	}
-	return nil
+	return out, len(done), "", nil
 }
 
 // next is the command that shows what a call left out.

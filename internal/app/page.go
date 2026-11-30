@@ -59,34 +59,16 @@ func (r resume) with(extra ...string) string {
 // error, so that the budget is never exceeded.
 func (a *app) emit(p *page) error {
 	total := len(p.pieces) + len(p.later)
-	sizes := make([]int, len(p.pieces)+1)
-	for i, pc := range p.pieces {
-		sizes[i+1] = sizes[i] + len(pc.text)
-		if p.opts.json {
-			sizes[i+1] = sizes[i] + len(pc.json) + 1
-		}
-	}
-	body := func(k int) int {
-		if p.opts.json && k > 0 {
-			return sizes[k] - 1
-		}
-		return sizes[k]
+	k, ok, body := p.fit(total)
+	if !ok {
+		return tooSmall("for this output", p.opts.budget, func(budget int) bool {
+			q := *p
+			q.opts.budget, q.resume.opts.budget = budget, budget
+			_, ok, _ := q.fit(total)
+			return ok
+		})
 	}
 	coverage := output.CoverageLine(p.cov)
-	cost := func(k int) int {
-		if p.opts.json {
-			return p.overhead(k, total, nil) + body(k)
-		}
-		n := body(k) + len(coverage)
-		if k < total {
-			n += len(output.OmittedLine(total-k, p.resume.at(p.offset+k)))
-		}
-		return n
-	}
-	k, ok := output.Fit(len(p.pieces), p.opts.budget, cost)
-	if !ok || (len(p.pieces) > 0 && k == 0) {
-		return usage("--budget %d is too small for this output, raise it", p.opts.budget)
-	}
 	var out []byte
 	if p.opts.json {
 		var err error
@@ -111,6 +93,37 @@ func (a *app) emit(p *page) error {
 		return &cli.ExitError{Code: 1}
 	}
 	return nil
+}
+
+// fit is how many results the budget holds. ok is false when it cannot hold
+// even the first, and body is the size in bytes of the results printed.
+func (p *page) fit(total int) (k int, ok bool, body func(k int) int) {
+	sizes := make([]int, len(p.pieces)+1)
+	for i, pc := range p.pieces {
+		sizes[i+1] = sizes[i] + len(pc.text)
+		if p.opts.json {
+			sizes[i+1] = sizes[i] + len(pc.json) + 1
+		}
+	}
+	body = func(k int) int {
+		if p.opts.json && k > 0 {
+			return sizes[k] - 1
+		}
+		return sizes[k]
+	}
+	coverage := output.CoverageLine(p.cov)
+	cost := func(k int) int {
+		if p.opts.json {
+			return p.overhead(k, total, nil) + body(k)
+		}
+		n := body(k) + len(coverage)
+		if k < total {
+			n += len(output.OmittedLine(total-k, p.resume.at(p.offset+k)))
+		}
+		return n
+	}
+	k, ok = output.Fit(len(p.pieces), p.opts.budget, cost)
+	return k, ok && (len(p.pieces) == 0 || k > 0), body
 }
 
 func (p *page) doc(k, total int, results []json.RawMessage, refs []string) output.Doc {
