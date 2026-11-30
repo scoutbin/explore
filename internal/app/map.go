@@ -192,6 +192,7 @@ type mapModel struct {
 	// otherManifests counts the manifests in auxiliary directories, which are
 	// not listed.
 	otherManifests int
+	packages       *mapPackages
 	entries        []mapEntry
 	// otherEntries counts the entry points in auxiliary directories, which are
 	// not listed.
@@ -257,7 +258,9 @@ func (r mapRequest) survey(ctx context.Context, s *session, eng *engine.Engine, 
 		return nil, err
 	}
 	m.tree = r.tree(set.files, facts)
-	m.top = rankFiles(live, liveFacts, moduleList(manifests))
+	mods := moduleList(manifests)
+	m.packages = packagesOf(live, liveFacts, mods)
+	m.top = rankFiles(live, liveFacts, mods)
 	return m, nil
 }
 

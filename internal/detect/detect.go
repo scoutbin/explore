@@ -92,6 +92,9 @@ func Tests(paths []string) []TestGroup {
 	return out
 }
 
+// IsTest reports whether p is a test file or sits in a test directory.
+func IsTest(p string) bool { return testPattern(p) != "" }
+
 func testPattern(p string) string {
 	base := path.Base(p)
 	for _, g := range testFiles {

@@ -52,11 +52,12 @@ type mapJSON struct {
 		Tier  string `json:"tier"`
 		Files int    `json:"files"`
 	} `json:"languages"`
-	Manifests        []string `json:"manifests"`
-	OtherManifests   int      `json:"otherManifests"`
-	OtherEntryPoints int      `json:"otherEntryPoints"`
-	MoreLanguages    int      `json:"moreLanguages"`
-	Build            []string `json:"build"`
+	Manifests        []string      `json:"manifests"`
+	OtherManifests   int           `json:"otherManifests"`
+	Packages         *packagesJSON `json:"packages"`
+	OtherEntryPoints int           `json:"otherEntryPoints"`
+	MoreLanguages    int           `json:"moreLanguages"`
+	Build            []string      `json:"build"`
 	EntryPoints      []struct {
 		Ref    string `json:"ref"`
 		Reason string `json:"reason"`
@@ -192,7 +193,7 @@ func TestMapOutputIsDeterministic(t *testing.T) {
 
 func TestMapFitsTheBudget(t *testing.T) {
 	exec := cachedMap(t, fixture(t, mapFiles))
-	headers := []string{"manifests:", "entry points:", "build:", "tests:", "tree:", "top files:"}
+	headers := []string{"manifests:", "packages:", "entry points:", "build:", "tests:", "tree:", "top files:"}
 	for _, format := range []string{"text", "json"} {
 		for budget := 100; budget <= 800; budget += 50 {
 			args := []string{"map", "--budget", fmt.Sprint(budget)}

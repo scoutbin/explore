@@ -249,6 +249,14 @@
         "alsoMore": { "type": "integer", "minimum": 1 }
       }
     },
+    "packageLayer": {
+      "type": "object",
+      "required": ["count", "examples"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "examples": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "mapResult": {
       "type": "object",
       "required": ["languages"],
@@ -268,6 +276,54 @@
         "moreLanguages": { "type": "integer", "minimum": 1 },
         "manifests": { "type": "array", "items": { "type": "string" } },
         "otherManifests": { "type": "integer", "minimum": 1 },
+        "packages": {
+          "type": "object",
+          "required": [
+            "count",
+            "languages",
+            "edges",
+            "imports",
+            "resolved",
+            "partial",
+            "core",
+            "cycles",
+            "entries",
+            "leaves"
+          ],
+          "properties": {
+            "count": { "type": "integer", "minimum": 1 },
+            "languages": { "type": "array", "items": { "type": "string" } },
+            "edges": { "type": "integer", "minimum": 0 },
+            "imports": { "type": "integer", "minimum": 1 },
+            "resolved": { "type": "integer", "minimum": 0 },
+            "partial": { "type": "boolean" },
+            "core": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "importedBy"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "importedBy": { "type": "integer", "minimum": 1 }
+                }
+              }
+            },
+            "cycles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "size"],
+                "properties": {
+                  "path": { "type": "array", "items": { "type": "string" } },
+                  "size": { "type": "integer", "minimum": 2 }
+                }
+              }
+            },
+            "moreCycles": { "type": "integer", "minimum": 1 },
+            "entries": { "$ref": "#/$defs/packageLayer" },
+            "leaves": { "$ref": "#/$defs/packageLayer" }
+          }
+        },
         "build": { "type": "array", "items": { "type": "string" } },
         "entryPoints": {
           "type": "array",

@@ -1,0 +1,166 @@
+package app
+
+import (
+	"cmp"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/scoutbin/explore/internal/detect"
+	"github.com/scoutbin/explore/internal/graph"
+	"github.com/scoutbin/explore/internal/output"
+	"github.com/scoutbin/explore/internal/text"
+	"github.com/scoutbin/explore/internal/walk"
+)
+
+const (
+	// maxCore is the most packages listed as core.
+	maxCore = 8
+	// maxCycles is the most import cycles listed.
+	maxCycles = 5
+	// maxLayerExamples is the most packages named for the entry and leaf layers.
+	maxLayerExamples = 3
+	// partialBelow is the percentage of internal imports that must resolve for the
+	// layers and the absence of cycles to be taken as the whole picture.
+	partialBelow = 80
+)
+
+type (
+	mapCore struct {
+		Path       string `json:"path"`
+		ImportedBy int    `json:"importedBy"`
+	}
+	mapCycle struct {
+		Path []string `json:"path"`
+		Size int      `json:"size"`
+	}
+	mapLayer struct {
+		Count    int      `json:"count"`
+		Examples []string `json:"examples"`
+	}
+	// mapPackages is the import graph between packages: directories with parsed
+	// source. Imports counts those that name something inside the file set and
+	// Resolved those that were resolved to a package.
+	mapPackages struct {
+		Count      int        `json:"count"`
+		Languages  []string   `json:"languages"`
+		Edges      int        `json:"edges"`
+		Imports    int        `json:"imports"`
+		Resolved   int        `json:"resolved"`
+		Partial    bool       `json:"partial"`
+		Core       []mapCore  `json:"core"`
+		Cycles     []mapCycle `json:"cycles"`
+		MoreCycles int        `json:"moreCycles,omitempty"`
+		Entries    mapLayer   `json:"entries"`
+		Leaves     mapLayer   `json:"leaves"`
+	}
+)
+
+// packagesOf links the packages of the parsed files, or returns nil when no
+// import names anything inside the file set. Test files and files in auxiliary
+// directories are left out, as are the modules declared there.
+func packagesOf(files []walk.File, facts []*fileFacts, mods []graph.Module) *mapPackages {
+	var nodes []graph.Node
+	for i, f := range files {
+		if graph.PackageLang(f.Lang) && !detect.IsTest(f.Path) && !detect.IsAuxiliary(f.Path) {
+			nodes = append(nodes, graph.Node{Path: f.Path, Lang: f.Lang, Imports: facts[i].imports})
+		}
+	}
+	mods = slices.DeleteFunc(slices.Clone(mods), func(m graph.Module) bool { return detect.IsAuxiliary(path.Join(m.Dir, "x")) })
+	g := graph.NewPackages(nodes, mods)
+	if g.Internal == 0 {
+		return nil
+	}
+	in := g.FanIn()
+	var core, entries, leaves []int
+	for i := range g.Dirs {
+		switch {
+		case in[i] > 0:
+			core = append(core, i)
+			if len(g.Out[i]) == 0 {
+				leaves = append(leaves, i)
+			}
+		case len(g.Out[i]) > 0:
+			entries = append(entries, i)
+		}
+	}
+	order := func(idx []int, weight func(int) int) {
+		slices.SortFunc(idx, func(a, b int) int {
+			return cmp.Or(cmp.Compare(weight(b), weight(a)), strings.Compare(g.Dirs[a], g.Dirs[b]))
+		})
+	}
+	fanIn, fanOut := func(i int) int { return in[i] }, func(i int) int { return len(g.Out[i]) }
+	order(core, fanIn)
+	order(leaves, fanIn)
+	order(entries, fanOut)
+	names := func(idx []int, limit int) []string {
+		out := []string{}
+		for _, i := range idx[:min(len(idx), limit)] {
+			out = append(out, g.Dirs[i])
+		}
+		return out
+	}
+	p := &mapPackages{
+		Count: len(g.Dirs), Languages: g.Langs, Edges: g.Edges(), Imports: g.Internal, Resolved: g.Resolved,
+		Partial: g.Resolved*100 < partialBelow*g.Internal,
+		Core:    []mapCore{},
+		Cycles:  []mapCycle{},
+		Entries: mapLayer{len(entries), names(entries, maxLayerExamples)},
+		Leaves:  mapLayer{len(leaves), names(leaves, maxLayerExamples)},
+	}
+	for _, i := range core[:min(len(core), maxCore)] {
+		p.Core = append(p.Core, mapCore{g.Dirs[i], in[i]})
+	}
+	cycles := g.Cycles()
+	p.MoreCycles = max(0, len(cycles)-maxCycles)
+	for _, c := range cycles[:min(len(cycles), maxCycles)] {
+		cycle := mapCycle{Size: c.Size}
+		for _, i := range c.Path {
+			cycle.Path = append(cycle.Path, g.Dirs[i])
+		}
+		p.Cycles = append(p.Cycles, cycle)
+	}
+	return p
+}
+
+// lines is the text of the section.
+func (p *mapPackages) lines() []string {
+	count := func(n int, noun string) string { return strconv.Itoa(n) + " " + output.Plural(n, noun) }
+	out := []string{count(p.Count, "package") + " (" + strings.Join(p.Languages, ", ") + "), " + count(p.Edges, "edge") +
+		", " + strconv.Itoa(p.Resolved*100/p.Imports) + "% of " + count(p.Imports, "internal import") + " resolved"}
+	if len(p.Core) > 0 {
+		parts := make([]string, len(p.Core))
+		for i, c := range p.Core {
+			parts[i] = text.Escape(c.Path) + " " + strconv.Itoa(c.ImportedBy)
+		}
+		out = append(out, "core: "+strings.Join(parts, ", "))
+	}
+	label := func(name string) string {
+		if p.Partial {
+			return name + " (partial): "
+		}
+		return name + ": "
+	}
+	if len(p.Cycles) == 0 {
+		out = append(out, label("cycles")+"none")
+	}
+	for _, c := range p.Cycles {
+		line := "cycle: " + text.Escape(strings.Join(c.Path, " -> "))
+		if c.Size > len(c.Path)-1 {
+			line += " (" + count(c.Size, "package") + " in all)"
+		}
+		out = append(out, line)
+	}
+	if p.MoreCycles > 0 {
+		out = append(out, "+ "+count(p.MoreCycles, "more cycle"))
+	}
+	layer := func(l mapLayer, name string) string {
+		s := strconv.Itoa(l.Count) + " " + name
+		if len(l.Examples) > 0 {
+			s += " (" + text.Escape(strings.Join(l.Examples, ", ")) + ")"
+		}
+		return s
+	}
+	return append(out, label("layers")+layer(p.Entries, "entry")+", "+layer(p.Leaves, "leaf"))
+}

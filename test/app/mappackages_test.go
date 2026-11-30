@@ -1,0 +1,246 @@
+package app_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// packagesJSON is the packages object of a map result as the tests read it.
+type packagesJSON struct {
+	Count    int      `json:"count"`
+	Edges    int      `json:"edges"`
+	Imports  int      `json:"imports"`
+	Resolved int      `json:"resolved"`
+	Partial  bool     `json:"partial"`
+	Langs    []string `json:"languages"`
+	Core     []struct {
+		Path       string `json:"path"`
+		ImportedBy int    `json:"importedBy"`
+	} `json:"core"`
+	Cycles []struct {
+		Path []string `json:"path"`
+		Size int      `json:"size"`
+	} `json:"cycles"`
+	Entries struct {
+		Count    int      `json:"count"`
+		Examples []string `json:"examples"`
+	} `json:"entries"`
+	Leaves struct {
+		Count    int      `json:"count"`
+		Examples []string `json:"examples"`
+	} `json:"leaves"`
+}
+
+func (p packagesJSON) core() []string {
+	var out []string
+	for _, c := range p.Core {
+		out = append(out, fmt.Sprintf("%s %d", c.Path, c.ImportedBy))
+	}
+	return out
+}
+
+func (p packagesJSON) cycles() []string {
+	var out []string
+	for _, c := range p.Cycles {
+		out = append(out, fmt.Sprintf("%s (%d)", strings.Join(c.Path, " -> "), c.Size))
+	}
+	return out
+}
+
+// repo writes files into a new directory with a git root and nothing else.
+func repo(t *testing.T, content files) string {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, dir, ".git/HEAD", "ref: refs/heads/main\n")
+	for p, c := range content {
+		write(t, dir, p, c)
+	}
+	return dir
+}
+
+func goPkg(name string, imports ...string) string {
+	var b strings.Builder
+	b.WriteString("package " + name + "\n\n")
+	for _, i := range imports {
+		b.WriteString("import _ \"" + i + "\"\n")
+	}
+	return b.String()
+}
+
+func TestMapPackages(t *testing.T) {
+	const mod = "example.com/m/"
+	testcases := []struct {
+		name  string
+		files files
+		want  packagesJSON
+		core  []string
+		cycle []string
+	}{
+		{
+			name: "go module with a cycle and a shared package",
+			files: files{
+				"go.mod":      "module example.com/m\n\ngo 1.22\n",
+				"a/a.go":      goPkg("a", mod+"b", mod+"util", "fmt"),
+				"b/b.go":      goPkg("b", mod+"a", mod+"util"),
+				"c/c.go":      goPkg("c", mod+"util", "github.com/other/dep"),
+				"util/u.go":   goPkg("util"),
+				"cmd/x/m.go":  goPkg("main", mod+"a"),
+				"a/a_test.go": goPkg("a", mod+"c"),
+			},
+			want:  packagesJSON{Count: 5, Edges: 6, Imports: 6, Resolved: 6, Langs: []string{"go"}},
+			core:  []string{"util 3", "a 2", "b 1"},
+			cycle: []string{"a -> b -> a (2)"},
+		},
+		{
+			name: "javascript relative imports with extension and index resolution",
+			files: files{
+				"app/index.js":      "import { a } from './lib/a'\nimport b from './lib/b.js'\nimport './style.css'\nimport r from 'react'\n",
+				"app/lib/a.js":      "import u from '../../util'\nexport const a = 1\n",
+				"app/lib/b.js":      "export default 1\n",
+				"util/index.js":     "export default 1\n",
+				"app/lib/a.test.js": "import x from '../../other'\n",
+			},
+			want: packagesJSON{Count: 3, Edges: 2, Imports: 3, Resolved: 3, Langs: []string{"javascript"}},
+			core: []string{"app/lib 1", "util 1"},
+		},
+		{
+			name: "python packages by absolute and relative import",
+			files: files{
+				"core/__init__.py": "",
+				"core/db.py":       "from . import models\nimport os\n",
+				"core/models.py":   "from ..util import helper\n",
+				"util/helper.py":   "import core.db\n",
+				"cli.py":           "import core.db.Thing\nfrom util import helper\nimport requests\n",
+			},
+			want:  packagesJSON{Count: 3, Edges: 4, Imports: 5, Resolved: 5, Langs: []string{"python"}},
+			core:  []string{"core 2", "util 2"},
+			cycle: []string{"core -> util -> core (2)"},
+		},
+		{
+			name: "imports that do not resolve lower the share and mark layers partial",
+			files: files{
+				"go.mod": "module example.com/m\n",
+				"a/a.go": goPkg("a", mod+"b", mod+"gone1", mod+"gone2", mod+"gone3"),
+				"b/b.go": goPkg("b"),
+			},
+			want: packagesJSON{Count: 2, Edges: 1, Imports: 4, Resolved: 1, Partial: true, Langs: []string{"go"}},
+			core: []string{"b 1"},
+		},
+		{
+			name: "testdata, test directories and fixtures are not packages",
+			files: files{
+				"go.mod":            "module example.com/m\n",
+				"a/a.go":            goPkg("a", mod+"b"),
+				"b/b.go":            goPkg("b"),
+				"b/testdata/t/t.go": goPkg("t", mod+"a"),
+				"test/it.go":        goPkg("it", mod+"a"),
+			},
+			want: packagesJSON{Count: 2, Edges: 1, Imports: 1, Resolved: 1, Langs: []string{"go"}},
+			core: []string{"b 1"},
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := repo(t, tc.files)
+			age(t, dir)
+			exec := cachedMap(t, dir)
+			p := mapOf(t, exec).Packages
+			if p == nil {
+				t.Fatal("no packages in the map")
+			}
+			if p.Count != tc.want.Count || p.Edges != tc.want.Edges || p.Imports != tc.want.Imports ||
+				p.Resolved != tc.want.Resolved || p.Partial != tc.want.Partial || !slices.Equal(p.Langs, tc.want.Langs) {
+				t.Errorf("got %+v\nwant %+v", *p, tc.want)
+			}
+			if got := p.core(); !slices.Equal(got, tc.core) {
+				t.Errorf("core %q, want %q", got, tc.core)
+			}
+			if got := p.cycles(); !slices.Equal(got, tc.cycle) {
+				t.Errorf("cycles %q, want %q", got, tc.cycle)
+			}
+			validate(t, schema(t), exec("map", "--json", "--budget", "100000").stdout)
+			text := exec("map").stdout
+			marker := "cycles: none"
+			if tc.want.Partial {
+				marker = "layers (partial): "
+			} else if len(tc.cycle) > 0 {
+				marker = "cycle: " + tc.cycle[0][:strings.LastIndex(tc.cycle[0], " (")]
+			}
+			if !strings.Contains(text, "\npackages:\n") || !strings.Contains(text, marker) {
+				t.Errorf("text lacks %q:\n%s", marker, text)
+			}
+		})
+	}
+}
+
+func TestMapPackagesLayers(t *testing.T) {
+	m := mapOf(t, cachedMap(t, repo(t, files{
+		"go.mod":      "module example.com/m\n",
+		"cmd/a/a.go":  goPkg("main", "example.com/m/svc", "example.com/m/lib"),
+		"cmd/b/b.go":  goPkg("main", "example.com/m/lib"),
+		"svc/s.go":    goPkg("svc", "example.com/m/lib", "example.com/m/leaf"),
+		"lib/l.go":    goPkg("lib", "example.com/m/leaf"),
+		"leaf/f.go":   goPkg("leaf"),
+		"island/i.go": goPkg("island"),
+	})))
+	p := m.Packages
+	if p.Entries.Count != 2 || !slices.Equal(p.Entries.Examples, []string{"cmd/a", "cmd/b"}) ||
+		p.Leaves.Count != 1 || !slices.Equal(p.Leaves.Examples, []string{"leaf"}) {
+		t.Fatalf("entries %+v, leaves %+v", p.Entries, p.Leaves)
+	}
+}
+
+func TestMapOmitsPackagesWithoutInternalImports(t *testing.T) {
+	m := mapOf(t, cachedMap(t, repo(t, files{
+		"go.mod": "module example.com/m\n",
+		"a/a.go": goPkg("a", "fmt", "github.com/other/dep"),
+		"b/b.go": goPkg("b"),
+		"r.rs":   "use std::fmt;\n",
+	})))
+	if m.Packages != nil {
+		t.Fatalf("got packages %+v", *m.Packages)
+	}
+}
+
+func TestMapPackagesFollowTheFiles(t *testing.T) {
+	testcases := []struct {
+		name   string
+		change func(t *testing.T, dir string)
+	}{
+		{"import edited", func(t *testing.T, dir string) {
+			write(t, dir, "b/b.go", goPkg("b", "example.com/m/a"))
+		}},
+		{"module renamed", func(t *testing.T, dir string) {
+			write(t, dir, "go.mod", "module example.com/renamed\n")
+		}},
+		{"package removed", func(t *testing.T, dir string) {
+			write(t, dir, "c/c.go", goPkg("c"))
+		}},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := repo(t, files{
+				"go.mod": "module example.com/m\n",
+				"a/a.go": goPkg("a", "example.com/m/b", "example.com/m/c"),
+				"b/b.go": goPkg("b"),
+				"c/c.go": goPkg("c", "example.com/m/b"),
+			})
+			age(t, dir)
+			cacheDir := t.TempDir()
+			first := runCached(t, dir, cacheDir, testBuild, "map")
+			if again := runCached(t, dir, cacheDir, testBuild, "map"); again != first {
+				t.Fatalf("memoized map differs:\n%+v\n%+v", again, first)
+			}
+			tc.change(t, dir)
+			got := runCached(t, dir, cacheDir, testBuild, "map")
+			if want := run(t, dir, "map"); got != want {
+				t.Errorf("cached map differs from the uncached one:\n got %+v\nwant %+v", got, want)
+			}
+			if got == first {
+				t.Error("map is the one before the change")
+			}
+		})
+	}
+}

@@ -51,6 +51,10 @@ type index struct {
 	java   map[string]string
 	mods   []Module
 	pyRoot []string
+	// pyDirs are the directories that hold Python files, and their parents.
+	pyDirs map[string]bool
+	// std makes the packages of the module "std" resolve without its name.
+	std bool
 }
 
 func newIndex(nodes []Node, mods []Module) *index {
@@ -146,9 +150,21 @@ func (x *index) firstOf(base string, suffixes ...string) []string {
 	return nil
 }
 
+// stdModule is the name of the module of the Go standard library, whose
+// packages are imported without the module name. Only the graph of packages
+// resolves them that way, because linking every file of the standard library
+// costs the file ranking about 80 ms.
+const stdModule = "std"
+
 func (x *index) goPackage(spec string) []string {
 	for _, m := range x.mods {
-		if m.Kind == "go" && (spec == m.Name || strings.HasPrefix(spec, m.Name+"/")) {
+		switch {
+		case m.Kind != "go":
+		case m.Name == stdModule:
+			if files := x.goDirs[path.Join(m.Dir, spec)]; x.std && files != nil {
+				return files
+			}
+		case spec == m.Name || strings.HasPrefix(spec, m.Name+"/"):
 			return x.goDirs[path.Clean(path.Join(m.Dir, strings.TrimPrefix(strings.TrimPrefix(spec, m.Name), "/")))]
 		}
 	}

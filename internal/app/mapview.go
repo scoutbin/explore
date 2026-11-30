@@ -19,8 +19,9 @@ type mapResult struct {
 	Manifests     []string `json:"manifests,omitempty"`
 	// OtherManifests counts the manifests in testdata, vendor, fixture and
 	// generator directories, which Manifests does not list.
-	OtherManifests int        `json:"otherManifests,omitempty"`
-	EntryPoints    []mapEntry `json:"entryPoints,omitempty"`
+	OtherManifests int          `json:"otherManifests,omitempty"`
+	Packages       *mapPackages `json:"packages,omitempty"`
+	EntryPoints    []mapEntry   `json:"entryPoints,omitempty"`
 	// OtherEntryPoints counts the entry points in auxiliary directories, which
 	// EntryPoints does not list.
 	OtherEntryPoints int       `json:"otherEntryPoints,omitempty"`
@@ -32,7 +33,7 @@ type mapResult struct {
 
 // leadSections is the number of sections before the top files, in the order
 // they are dropped from the end.
-const leadSections = 5
+const leadSections = 6
 
 // maxTextLanguages is the most text-tier extensions the summary names. A large
 // repository has dozens, and the summary is never dropped.
@@ -71,15 +72,18 @@ func (m *mapModel) view(c mapCut) mapResult {
 		v.Manifests, v.OtherManifests = m.manifests, m.otherManifests
 	}
 	if c.keep > 1 {
-		v.EntryPoints, v.OtherEntryPoints = m.entries[:c.entries], m.otherEntries
+		v.Packages = m.packages
 	}
 	if c.keep > 2 {
-		v.Build = m.build
+		v.EntryPoints, v.OtherEntryPoints = m.entries[:c.entries], m.otherEntries
 	}
 	if c.keep > 3 {
-		v.Tests = m.tests
+		v.Build = m.build
 	}
 	if c.keep > 4 {
+		v.Tests = m.tests
+	}
+	if c.keep > 5 {
 		for _, d := range m.tree {
 			if d.level <= c.depth {
 				v.Tree = append(v.Tree, d)
@@ -91,7 +95,11 @@ func (m *mapModel) view(c mapCut) mapResult {
 }
 
 func (v mapResult) items() int {
-	return len(v.Manifests) + len(v.EntryPoints) + len(v.Build) + len(v.Tests) + len(v.Tree) + len(v.TopFiles)
+	n := 0
+	if v.Packages != nil {
+		n = 1
+	}
+	return n + len(v.Manifests) + len(v.EntryPoints) + len(v.Build) + len(v.Tests) + len(v.Tree) + len(v.TopFiles)
 }
 
 // cuts lists the cuts of the map from the leanest to the full map, so that
@@ -167,6 +175,9 @@ func (m *mapModel) text(v mapResult, omitted int, next string, cov output.Covera
 		manifests = append(manifests, "+ "+strconv.Itoa(v.OtherManifests)+" in testdata or generator dirs")
 	}
 	section("manifests", manifests, 0, "")
+	if v.Packages != nil {
+		section("packages", v.Packages.lines(), 0, "")
+	}
 	entries := make([]string, len(v.EntryPoints))
 	for i, e := range v.EntryPoints {
 		entries[i] = text.Escape(e.Ref) + " " + text.Escape(e.Reason)
@@ -237,8 +248,13 @@ func notShown[T any](all, shown []T, ref func(T) string) []string {
 // order.
 func (m *mapModel) omittedRefs(v mapResult) []string {
 	id := func(s string) string { return s }
+	var packages []string
+	if m.packages != nil && v.Packages == nil {
+		packages = []string{"packages"}
+	}
 	return slices.Concat(
 		notShown(m.manifests, v.Manifests, id),
+		packages,
 		notShown(m.entries, v.EntryPoints, func(e mapEntry) string { return e.Ref }),
 		notShown(m.build, v.Build, id),
 		notShown(m.tests, v.Tests, func(t mapTest) string { return t.Pattern }),
