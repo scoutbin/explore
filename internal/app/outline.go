@@ -270,7 +270,13 @@ func (o *outliner) render(k, refs int) ([]byte, error) {
 	return doc.Marshal()
 }
 
+// encloses reports whether inner nests under outer. Two symbols on the same
+// lines, such as fields declared together, nest only when inner names outer as
+// its container.
 func encloses(outer, inner *symbols.Symbol) bool {
+	if outer.StartLine == inner.StartLine && outer.EndLine == inner.EndLine {
+		return inner.Container == outer.Name
+	}
 	return outer.StartLine <= inner.StartLine && inner.EndLine <= outer.EndLine
 }
 

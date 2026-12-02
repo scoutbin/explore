@@ -71,6 +71,34 @@ sub/deep/ (1 file)
 	}
 }
 
+func TestOutlineNestsSameLineSymbolsByContainer(t *testing.T) {
+	testcases := []struct {
+		name string
+		path string
+		src  string
+		want string
+	}{
+		{"fields declared together are siblings", "p.go", "package p\n\ntype Env struct {\n\tIn, Out int\n}\n", `p.go
+3-5 type Env
+  4-4 field Env.In int
+  4-4 field Env.Out int
+`},
+		{"a one-line class holds its method", "p.ts", "export class P { m() {} }\n", `p.ts
+1-1 class P
+  1-1 method P.m()
+`},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := fixture(t, files{tc.path: tc.src})
+			got := run(t, dir, "outline", tc.path)
+			if got.code != 0 || got.stdout != tc.want {
+				t.Fatalf("code %d, stdout:\n%s\nwant:\n%s\nstderr: %s", got.code, got.stdout, tc.want, got.stderr)
+			}
+		})
+	}
+}
+
 func TestOutlineFromSubdirectoryUsesTheRoot(t *testing.T) {
 	dir := fixture(t, nil)
 	got := run(t, dir+"/sub", "outline", "sub/b.go")
