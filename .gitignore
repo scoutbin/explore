@@ -35,3 +35,6 @@ go.work.sum
 
 # Grammar build output (see scripts/grammars/build.sh)
 /.build/
+
+# Python bytecode from scripts/bench
+__pycache__/
