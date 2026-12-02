@@ -67,6 +67,12 @@ func (s Set) Hidden(rel string, isDir bool) bool {
 	return slices.ContainsFunc(s.files, func(r *ignore.Rules) bool { return r.Ignored(rel, isDir) })
 }
 
+// InGit reports whether rel, a slash-separated path relative to the root, is
+// the .git directory or lies inside it.
+func InGit(rel string) bool {
+	return slices.Contains(strings.Split(rel, "/"), ".git")
+}
+
 // Check reports whether rel is hidden, loading the .exploreignore of the root
 // and of every directory above rel. It is for a caller that has no walk to
 // carry a Set, and it checks the name only: a caller that does not know

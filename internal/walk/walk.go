@@ -199,7 +199,7 @@ func (w *walker) isHidden(rel string, isDir bool) (bool, error) {
 }
 
 func (w *walker) scope(rel string) error {
-	if slices.Contains(strings.Split(rel, "/"), ".git") {
+	if hidden.InGit(rel) {
 		return nil
 	}
 	// The type is unknown before a stat, and a stat of a hidden path is not
@@ -264,6 +264,9 @@ func (w *walker) link(rel string) error {
 		return nil
 	}
 	// Whatever the link points at is held to the hide list as well.
+	if hidden.InGit(target) {
+		return nil
+	}
 	if h, err := w.isHidden(target, false); err != nil || h {
 		return err
 	}

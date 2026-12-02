@@ -159,7 +159,7 @@ func (w *walker) build(in dirIn) (*node, error) {
 // judge decides what the walk does with one entry of the directory dir, whose
 // rules are given. Names only: a hidden entry is not stat'ed, opened or resolved.
 func (w *walker) judge(dir string, e fs.DirEntry, stack ignore.Stack, hide hidden.Set) (item, bool, error) {
-	if e.Name() == ".git" {
+	if hidden.InGit(e.Name()) {
 		return item{}, false, nil
 	}
 	rel := path.Join(dir, e.Name())

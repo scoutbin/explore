@@ -3,6 +3,8 @@ package app_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -557,6 +559,37 @@ func TestFindNeverSearchesHiddenFiles(t *testing.T) {
 		if got := run(t, dir, "find", "package", arg); got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, "no such path") {
 			t.Errorf("a scope of %q: %+v", arg, got)
 		}
+	}
+}
+
+func TestFindNeverReadsLinksIntoTheGitDirectory(t *testing.T) {
+	const token = "SECRETTOKEN"
+	dir := fixture(t, findFiles.with(files{".git/config": "[remote \"origin\"]\n\turl = https://user:" + token + "@example.com/x.git\n"}))
+	for name, target := range map[string]string{"cfg.txt": ".git/config", "gitdir": ".git", "HEAD.txt": ".git/HEAD"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Skip(err)
+		}
+	}
+	testcases := []struct {
+		name string
+		args []string
+	}{
+		{"find", []string{"find", token}},
+		{"find text", []string{"find", "--text", token}},
+		{"find text json", []string{"find", "--text", token, "--json"}},
+		{"find regex", []string{"find", "--regex", "SECRET.+"}},
+		{"find head", []string{"find", "--text", "refs/heads"}},
+		{"scoped to the link", []string{"find", "--text", token, "cfg.txt"}},
+		{"scoped to the directory link", []string{"find", "--text", token, "gitdir"}},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := run(t, dir, tc.args...)
+			// The query is echoed in the output, so look for content the queries do not contain.
+			if strings.Contains(got.stdout, "example.com") || strings.Contains(got.stdout, "ref: ") {
+				t.Errorf("%v leaks the git directory:\n%s", tc.args, got.stdout)
+			}
+		})
 	}
 }
 

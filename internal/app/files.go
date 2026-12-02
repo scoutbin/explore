@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -191,7 +190,7 @@ func (s *session) lexical(arg string) (string, error) {
 // hidden reports whether rel is hidden or inside .git, whichever kind of path
 // it is.
 func (s *session) hidden(rel string) (bool, error) {
-	if slices.Contains(strings.Split(rel, "/"), ".git") {
+	if hidden.InGit(rel) {
 		return true, nil
 	}
 	for _, isDir := range []bool{false, true} {
