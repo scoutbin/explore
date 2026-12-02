@@ -48,10 +48,13 @@ func TestTests(t *testing.T) {
 		"a_test.go", "pkg/b_test.go", "web/x.test.ts", "web/y.spec.js", "py/test_a.py", "py/b_test.py",
 		"test/data.txt", "test/sub/a_test.go", "tests/t.txt", "web/__tests__/z.js",
 		"app/src/test/java/T.java", "app/src/main/M.java", "latest/notes.md", "contest.go",
+		"src/x_test.rs", "bin/run_test", "lib/test_util.rb", "src/UserTest.java", "tools/SmokeTest",
+		"src/UserTests.cs", "tools/SmokeTests", "spec/user.rb", "specs/a.rb",
 	}
 	want := []string{
 		"*_test.go 3", "*.test.* 1", "*.spec.* 1", "test_*.py 1", "*_test.py 1",
-		"src/test/ 1", "test/ 1", "tests/ 1", "__tests__/ 1",
+		"*_test.* 1", "*_test 1", "test_* 1", "*Test.* 1", "*Test 1", "*Tests.* 1", "*Tests 1",
+		"src/test/ 1", "test/ 1", "tests/ 1", "__tests__/ 1", "spec/ 1", "specs/ 1",
 	}
 	if got := groups(detect.Tests(paths)); !slices.Equal(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)

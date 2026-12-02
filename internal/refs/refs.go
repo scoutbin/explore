@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/scoutbin/explore/internal/rank"
+	"github.com/scoutbin/explore/internal/detect"
 	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
 )
@@ -128,7 +128,7 @@ func hasIdent(b []byte, ident string) bool {
 func Order(files []File) {
 	slices.SortStableFunc(files, func(a, b File) int {
 		return cmp.Or(
-			cmp.Compare(boolInt(rank.IsTest(a.Path)), boolInt(rank.IsTest(b.Path))),
+			cmp.Compare(boolInt(detect.IsTest(a.Path)), boolInt(detect.IsTest(b.Path))),
 			cmp.Compare(len(b.Sites), len(a.Sites)),
 			strings.Compare(a.Path, b.Path),
 		)

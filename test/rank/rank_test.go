@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/scoutbin/explore/internal/detect"
 	"github.com/scoutbin/explore/internal/rank"
 	"github.com/scoutbin/explore/internal/scan"
 	"github.com/scoutbin/explore/internal/symbols"
@@ -447,7 +448,7 @@ func TestLocation(t *testing.T) {
 	}
 	for _, tc := range testcases {
 		t.Run(tc.path, func(t *testing.T) {
-			if got := rank.IsTest(tc.path); got != tc.test {
+			if got := detect.IsTest(tc.path); got != tc.test {
 				t.Fatalf("IsTest = %v", got)
 			}
 			if got := rank.Lower(tc.path); got != tc.lower {

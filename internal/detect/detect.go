@@ -61,8 +61,8 @@ func matchesName(globs []string, p string) bool {
 // first, and src/test before test, so that a file is counted once under the
 // most specific pattern.
 var (
-	testFiles = []string{"*_test.go", "*.test.*", "*.spec.*", "test_*.py", "*_test.py"}
-	testDirs  = []string{"src/test", "test", "tests", "__tests__"}
+	testFiles = []string{"*_test.go", "*.test.*", "*.spec.*", "test_*.py", "*_test.py", "*_test.*", "*_test", "test_*", "*Test.*", "*Test", "*Tests.*", "*Tests"}
+	testDirs  = []string{"src/test", "test", "tests", "__tests__", "spec", "specs"}
 )
 
 // TestGroup is a test pattern with the number of files that match it.

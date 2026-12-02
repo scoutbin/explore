@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/scoutbin/explore/internal/detect"
 	"github.com/scoutbin/explore/internal/engine"
 	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/output"
-	"github.com/scoutbin/explore/internal/rank"
 	"github.com/scoutbin/explore/internal/shape"
 	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
@@ -198,7 +198,7 @@ func (r similarRequest) search(ctx context.Context, s *session, eng *engine.Engi
 			-boolInt(a.identical)+boolInt(b.identical),
 			cmp.Compare(b.score, a.score),
 			cmp.Compare(a.sym.Shape.Size, b.sym.Shape.Size),
-			boolInt(rank.IsTest(a.path))-boolInt(rank.IsTest(b.path)),
+			boolInt(detect.IsTest(a.path))-boolInt(detect.IsTest(b.path)),
 			strings.Compare(a.path, b.path),
 			cmp.Compare(a.sym.StartLine, b.sym.StartLine),
 		)

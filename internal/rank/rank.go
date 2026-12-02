@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/scoutbin/explore/internal/detect"
 	"github.com/scoutbin/explore/internal/ignore"
 	"github.com/scoutbin/explore/internal/lex"
 	"github.com/scoutbin/explore/internal/scan"
@@ -164,7 +165,7 @@ func Files(q lex.Query, all []walk.File, o Options) []Result {
 		name, _ := heldTerms(q.Terms, []lex.Words{lex.Split(path.Base(w.Path))})
 		r.named = bits.OnesCount64(name)
 		// Only tests rank lower here: a file is not tested for being an example or a doc.
-		r.lower = lowerOn && IsTest(w.Path)
+		r.lower = lowerOn && detect.IsTest(w.Path)
 		out = append(out, r)
 	}
 	slices.SortFunc(out, compareFiles)
@@ -278,23 +279,9 @@ func compareSites(a, b Site) int {
 	)
 }
 
-// IsTest reports whether p is a test file or lies in a test directory.
-func IsTest(p string) bool {
-	for _, seg := range strings.Split(path.Dir(p), "/") {
-		switch seg {
-		case "test", "tests", "__tests__", "spec", "specs":
-			return true
-		}
-	}
-	stem := strings.TrimSuffix(path.Base(p), path.Ext(p))
-	return strings.HasSuffix(stem, "_test") || strings.HasPrefix(stem, "test_") ||
-		strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") ||
-		strings.HasSuffix(stem, "Test") || strings.HasSuffix(stem, "Tests")
-}
-
 // Lower reports whether p ranks below source: tests, examples and docs.
 func Lower(p string) bool {
-	if IsTest(p) {
+	if detect.IsTest(p) {
 		return true
 	}
 	return slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(seg string) bool {
