@@ -559,22 +559,31 @@ func TestManifestIsWrittenOnlyWhenItChanged(t *testing.T) {
 			c.Remember(f, d)
 			c.Close()
 			manifest := files(t, filepath.Join(dir, "roots"))[0]
-			before, err := os.Stat(manifest)
-			if err != nil {
-				t.Fatal(err)
-			}
+			before := statOpen(t, manifest)
 
 			c = open(t, dir, build)
 			tc.record(c, f, d)
 			c.Close()
-			after, err := os.Stat(manifest)
-			if err != nil {
-				t.Fatal(err)
-			}
+			after := statOpen(t, manifest)
 			// A write goes to a temporary file that is renamed into place.
 			if rewritten := !os.SameFile(before, after); rewritten != tc.rewrite {
 				t.Fatalf("manifest rewritten = %v, want %v", rewritten, tc.rewrite)
 			}
 		})
 	}
+}
+
+// statOpen stats through a handle because on Windows os.Stat resolves the file identity lazily by path, which makes os.SameFile always true across a rename.
+func statOpen(t *testing.T, path string) os.FileInfo {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info
 }
