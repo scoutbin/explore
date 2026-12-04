@@ -5,10 +5,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/scoutbin/explore/internal/engine"
-	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/refs"
-	"github.com/scoutbin/explore/internal/symbols"
+	"github.com/scoutbin/syntax/engine"
+	"github.com/scoutbin/syntax/lang"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 const source = `package p

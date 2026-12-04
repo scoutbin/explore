@@ -10,9 +10,9 @@ import (
 	"github.com/scoutbin/explore/internal/detect"
 	"github.com/scoutbin/explore/internal/graph"
 	"github.com/scoutbin/explore/internal/output"
-	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 const (

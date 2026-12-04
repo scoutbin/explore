@@ -12,15 +12,15 @@ import (
 	"sync/atomic"
 
 	"github.com/scoutbin/explore/internal/cache"
-	"github.com/scoutbin/explore/internal/engine"
 	"github.com/scoutbin/explore/internal/hidden"
-	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/output"
 	"github.com/scoutbin/explore/internal/progress"
 	"github.com/scoutbin/explore/internal/root"
-	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
+	"github.com/scoutbin/syntax/engine"
+	"github.com/scoutbin/syntax/lang"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 // Why a file is not read.

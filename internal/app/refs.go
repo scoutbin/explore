@@ -5,13 +5,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/scoutbin/explore/internal/engine"
 	"github.com/scoutbin/explore/internal/output"
 	"github.com/scoutbin/explore/internal/refs"
 	"github.com/scoutbin/explore/internal/scan"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
 	"github.com/scoutbin/spine/cli"
+	"github.com/scoutbin/syntax/engine"
 )
 
 // refsRequest is what a refs call asks.

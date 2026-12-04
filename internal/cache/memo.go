@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/walk"
+	"github.com/scoutbin/syntax/lang"
 )
 
 const memoMagic = "exo1"

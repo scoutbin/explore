@@ -6,7 +6,7 @@ import (
 	"hash/crc32"
 	"math"
 
-	"github.com/scoutbin/explore/internal/shape"
+	"github.com/scoutbin/syntax/shape"
 )
 
 var errCorrupt = errors.New("cache file is corrupt")

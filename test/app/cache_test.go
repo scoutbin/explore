@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/scoutbin/explore/internal/cache"
-	"github.com/scoutbin/explore/internal/lang"
-	"github.com/scoutbin/explore/internal/symbols"
+	"github.com/scoutbin/syntax/lang"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 const testBuild = "test-build"

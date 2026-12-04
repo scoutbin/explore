@@ -416,7 +416,7 @@ A plugin language that captures `@import` gets relative-path resolution only. Mo
 
 - Every built-in grammar comes from the official `tree-sitter` GitHub organization: `tree-sitter-go`, `tree-sitter-typescript` (the `typescript` grammar), `tree-sitter-javascript`, `tree-sitter-python`, `tree-sitter-rust`, `tree-sitter-java`, `tree-sitter-c-sharp` and `tree-sitter-bash`.
 - A later built-in uses the official grammar when one exists. Otherwise the commit that adds it to `grammars.lock` names the chosen grammar and the reason.
-- `grammars.lock` lists, for each built-in language, the upstream repository, the commit, the tree-sitter version used to build it and the SHA-256 of the embedded file. The same is recorded for the core module.
+- `grammars.lock`, in the syntax module (`github.com/scoutbin/syntax`), lists, for each built-in language, the upstream repository, the commit, the tree-sitter version used to build it and the SHA-256 of the embedded file. The same is recorded for the core module.
 - A script rebuilds every module from that lock in a pinned toolchain container. CI checks that the embedded files match their recorded hashes.
 - A grammar change is its own commit, so the diff shows exactly which grammar moved.
 - The WebAssembly bindings to the tree-sitter API are written for explore. Any code adapted from another project keeps its license notice in `NOTICE`.
@@ -670,7 +670,7 @@ Performance comes second, after security.
 - No language server protocol.
 - No MCP server. Agents call the CLI. An MCP wrapper can come later without changing the core.
 - No git history (blame, churn, authorship).
-- No cgo. Third-party Go dependencies are limited to wazero and what it needs (`golang.org/x/sys`). Adding another one needs an explicit decision.
+- No cgo. Third-party Go dependencies are limited to spine and syntax (`github.com/scoutbin/syntax`, which brings wazero and `golang.org/x/sys`). Adding another one needs an explicit decision.
 - No plugin registry, no plugin download and no plugins that run anything other than a tree-sitter grammar.
 
 ## 13. Acceptance criteria

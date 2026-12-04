@@ -8,13 +8,13 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/scoutbin/explore/internal/engine"
-	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/output"
 	"github.com/scoutbin/explore/internal/rank"
-	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
+	"github.com/scoutbin/syntax/engine"
+	"github.com/scoutbin/syntax/lang"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 // maxAlso is how many other matches an excerpt lists before it only counts them.

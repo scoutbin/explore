@@ -10,8 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/text"
+	"github.com/scoutbin/syntax/lang"
 )
 
 const (

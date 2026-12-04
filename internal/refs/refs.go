@@ -12,8 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/scoutbin/explore/internal/detect"
-	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 // Site is one usage of a name.

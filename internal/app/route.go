@@ -7,9 +7,9 @@ import (
 
 	"github.com/scoutbin/explore/internal/output"
 	"github.com/scoutbin/explore/internal/refs"
-	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/spine"
 	"github.com/scoutbin/spine/cli"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 // globalFlags are the flags spine adds to every command, which a routed call

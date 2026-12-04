@@ -1,8 +1,8 @@
 package cache
 
 import (
-	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 const entryMagic = "exs4"

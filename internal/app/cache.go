@@ -7,12 +7,12 @@ import (
 	"strings"
 
 	"github.com/scoutbin/explore/internal/cache"
-	"github.com/scoutbin/explore/internal/engine"
 	"github.com/scoutbin/explore/internal/output"
-	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
 	"github.com/scoutbin/spine/cli"
+	"github.com/scoutbin/syntax/engine"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 type cacheInfo struct {

@@ -8,7 +8,7 @@ import (
 	"github.com/scoutbin/explore/internal/detect"
 	"github.com/scoutbin/explore/internal/rank"
 	"github.com/scoutbin/explore/internal/scan"
-	"github.com/scoutbin/explore/internal/symbols"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 func TestFindOrder(t *testing.T) {

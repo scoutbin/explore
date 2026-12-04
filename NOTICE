@@ -2,7 +2,7 @@ explore
 Third-party notices
 
 explore embeds the tree-sitter core and the grammars listed below as
-WebAssembly modules. scripts/grammars/grammars.lock records the exact
+WebAssembly modules. grammars.lock in github.com/scoutbin/syntax records the exact
 repository, commit and version of each one.
 
 All components in the list below are distributed under the MIT License. Each

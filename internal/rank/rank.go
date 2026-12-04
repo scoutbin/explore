@@ -16,8 +16,8 @@ import (
 	"github.com/scoutbin/explore/internal/ignore"
 	"github.com/scoutbin/explore/internal/lex"
 	"github.com/scoutbin/explore/internal/scan"
-	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/walk"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 // Constants of the score. They are part of the documented ranking.

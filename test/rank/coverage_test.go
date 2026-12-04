@@ -6,7 +6,7 @@ import (
 
 	"github.com/scoutbin/explore/internal/rank"
 	"github.com/scoutbin/explore/internal/scan"
-	"github.com/scoutbin/explore/internal/symbols"
+	"github.com/scoutbin/syntax/symbols"
 )
 
 func TestFindCoverage(t *testing.T) {

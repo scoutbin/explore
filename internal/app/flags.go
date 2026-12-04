@@ -5,10 +5,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/scoutbin/explore/internal/lang"
 	"github.com/scoutbin/explore/internal/output"
 	"github.com/scoutbin/explore/internal/walk"
 	"github.com/scoutbin/spine/cli"
+	"github.com/scoutbin/syntax/lang"
 )
 
 const (
