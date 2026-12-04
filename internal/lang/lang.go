@@ -3,12 +3,15 @@ package lang
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/scoutbin/explore/internal/lang/bash"
+	"github.com/scoutbin/explore/internal/lang/core"
 	"github.com/scoutbin/explore/internal/lang/csharp"
 	"github.com/scoutbin/explore/internal/lang/golang"
 	"github.com/scoutbin/explore/internal/lang/java"
@@ -38,6 +41,18 @@ var builtins = []Language{
 	{java.ID, java.Extensions, nil, java.Wasm, java.Tags, java.Symbol},
 	{csharp.ID, csharp.Extensions, nil, csharp.Wasm, csharp.Tags, csharp.Symbol},
 	{bash.ID, bash.Extensions, []string{"sh", "bash"}, bash.Wasm, bash.Tags, bash.Symbol},
+}
+
+// Fingerprint identifies everything that determines how l is parsed: its ID,
+// grammar, tags query and the core runtime module. It changes whenever any of
+// them does, so callers can key cached parse results on it.
+func (l Language) Fingerprint() [sha256.Size]byte {
+	h := sha256.New()
+	for _, part := range [][]byte{[]byte(l.ID), l.Wasm, l.Tags, core.Wasm} {
+		h.Write(binary.LittleEndian.AppendUint64(nil, uint64(len(part))))
+		h.Write(part)
+	}
+	return [sha256.Size]byte(h.Sum(nil))
 }
 
 // Builtins returns the built-in languages in the order of the language table.

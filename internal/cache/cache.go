@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/scoutbin/explore/internal/lang"
-	"github.com/scoutbin/explore/internal/lang/core"
 	"github.com/scoutbin/explore/internal/symbols"
 	"github.com/scoutbin/explore/internal/walk"
 )
@@ -406,10 +405,10 @@ func (c *Cache) langVersion(l lang.Language) [sha256.Size]byte {
 		return v
 	}
 	h := sha256.New()
-	for _, part := range [][]byte{[]byte(c.cfg.Build), []byte(l.ID), l.Wasm, l.Tags, core.Wasm} {
-		h.Write(binary.LittleEndian.AppendUint64(nil, uint64(len(part))))
-		h.Write(part)
-	}
+	h.Write(binary.LittleEndian.AppendUint64(nil, uint64(len(c.cfg.Build))))
+	h.Write([]byte(c.cfg.Build))
+	fp := l.Fingerprint()
+	h.Write(fp[:])
 	v := [sha256.Size]byte(h.Sum(nil))
 	c.langs[l.ID] = v
 	return v
