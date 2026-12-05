@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -71,13 +73,63 @@ func Build() string {
 	if !ok {
 		return ""
 	}
-	id := info.Main.Version
+	return Identify(info, executableStat)
+}
+
+// Identify returns a compact identity of a build: its version, toolchain,
+// dependencies and VCS revision. A build without a clean VCS revision, such as
+// a release built with -buildvcs=false or a modified checkout, also gets the
+// size and modification time of its executable from stat, which is not called
+// for a clean one.
+func Identify(info *debug.BuildInfo, stat func() (size int64, mod time.Time)) string {
+	var revision, modified string
 	for _, s := range info.Settings {
-		if s.Key == "vcs.revision" || s.Key == "vcs.modified" {
-			id += " " + s.Value
+		switch s.Key {
+		case "vcs.revision":
+			revision = s.Value
+		case "vcs.modified":
+			modified = s.Value
 		}
 	}
-	return id
+	deps := slices.Clone(info.Deps)
+	slices.SortFunc(deps, func(a, b *debug.Module) int { return strings.Compare(a.Path, b.Path) })
+	h := sha256.New()
+	field := func(v string) {
+		h.Write(binary.LittleEndian.AppendUint64(nil, uint64(len(v))))
+		h.Write([]byte(v))
+	}
+	field(info.Main.Version)
+	field(info.GoVersion)
+	field(revision)
+	field(modified)
+	for _, d := range deps {
+		if d.Replace != nil {
+			d = d.Replace
+		}
+		field(d.Path)
+		field(d.Version)
+		field(d.Sum)
+	}
+	if revision == "" || modified == "true" {
+		size, mod := stat()
+		field(strconv.FormatInt(size, 10))
+		field(strconv.FormatInt(mod.UnixNano(), 10))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// executableStat is the size and modification time of the running executable,
+// zero when it cannot be read.
+func executableStat() (int64, time.Time) {
+	exe, err := os.Executable()
+	if err != nil {
+		return 0, time.Time{}
+	}
+	info, err := os.Stat(exe)
+	if err != nil {
+		return 0, time.Time{}
+	}
+	return info.Size(), info.ModTime()
 }
 
 // Config selects a cache directory and the root whose manifest the cache uses.
