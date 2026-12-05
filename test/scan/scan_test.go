@@ -310,7 +310,7 @@ func TestFilesThatChangedAfterTheWalk(t *testing.T) {
 	if got := summary(res); !slices.Equal(got, []string{"same.txt:1"}) {
 		t.Fatalf("hits %q", got)
 	}
-	if want := (walk.Skipped{Size: 1, Encoding: 1, LongLines: 1}); res.Skipped != want {
+	if want := (walk.Skipped{Size: 1, Encoding: 1, LongLines: 1, Gone: 2}); res.Skipped != want {
 		t.Fatalf("skipped %+v, want %+v", res.Skipped, want)
 	}
 }

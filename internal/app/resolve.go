@@ -246,7 +246,7 @@ func (r *resolver) byName(sel selector) (*block, string, error) {
 		if f.Lang == "" {
 			continue
 		}
-		data, reason, err := r.s.load(f.Path, false)
+		data, reason, err := r.s.loadWalked(f.Path, false)
 		if err != nil {
 			return nil, "", err
 		}

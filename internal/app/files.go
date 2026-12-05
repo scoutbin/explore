@@ -29,6 +29,8 @@ const (
 	skipEncoding = "encoding"
 	skipLong     = "long-lines"
 	skipBinary   = "binary"
+	skipGone     = "gone"
+	skipParse    = "parse"
 )
 
 // session is the root a call works in, with the file system view that cannot
@@ -41,6 +43,8 @@ type session struct {
 	compiled string
 	// progress shows the parsing on a terminal. It is nil elsewhere.
 	progress *progress.Reporter
+	// walked runs after each walk, see Deps.Walked.
+	walked func()
 	// extracted counts the files this call parsed, not taking from the cache.
 	extracted atomic.Int64
 }
@@ -60,7 +64,7 @@ func (a *app) open(opts options) (*session, error) {
 		a.note("warning: compiled code cache ignored: %s: %v", compiled, err)
 		compiled = ""
 	}
-	return &session{root: r, fsys: fsys, cache: c, compiled: compiled, progress: a.reporter(parsingLine)}, nil
+	return &session{root: r, fsys: fsys, cache: c, compiled: compiled, progress: a.reporter(parsingLine), walked: a.deps.Walked}, nil
 }
 
 // openCache returns the cache of the call, or nil with a warning when the
@@ -92,6 +96,9 @@ func (s *session) walk(o walk.Options) (walk.Result, error) {
 	res, err := walk.Walk(s.root, s.fsys, o)
 	if err == nil {
 		s.cache.Learn(res.Judged)
+		if s.walked != nil {
+			s.walked()
+		}
 	}
 	return res, err
 }
@@ -232,6 +239,16 @@ func (s *session) load(rel string, allowLong bool) (data []byte, reason string, 
 		}
 	}
 	return text.TrimBOM(data), "", nil
+}
+
+// loadWalked is load for a file the walk listed. One that vanished since has
+// the reason skipGone, because a file may change while a call runs.
+func (s *session) loadWalked(rel string, allowLong bool) ([]byte, string, error) {
+	data, reason, err := s.load(rel, allowLong)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, skipGone, nil
+	}
+	return data, reason, err
 }
 
 func fsPath(rel string) string {

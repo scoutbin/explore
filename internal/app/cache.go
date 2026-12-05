@@ -121,11 +121,11 @@ func (a *app) cacheBuild(c *cli.Context) (cacheBuilt, error) {
 	ctx := context.Background()
 	eng := engine.New(ctx, s.compiled)
 	defer eng.Close(ctx)
-	stored, failed, err := parseEach(ctx, s, eng, grammar, func(walk.File, *symbols.File) bool { return true })
+	stored, dropped, failed, err := parseEach(ctx, s, eng, grammar, func(walk.File, *symbols.File) bool { return true })
 	if err != nil {
 		return cacheBuilt{}, err
 	}
-	set.skip(walk.Skipped{}, failed, false)
+	set.skip(dropped, failed, false)
 	parsed := int(s.extracted.Load())
 	usable := 0
 	for _, ok := range stored {
@@ -135,7 +135,7 @@ func (a *app) cacheBuild(c *cli.Context) (cacheBuilt, error) {
 	}
 	return cacheBuilt{
 		Root:    s.root.Dir,
-		Files:   len(set.files),
+		Files:   len(set.files) - dropped.Size - dropped.LongLines - dropped.Encoding - dropped.Gone,
 		Text:    len(set.files) - len(grammar),
 		Parsed:  parsed,
 		Cached:  usable - parsed,

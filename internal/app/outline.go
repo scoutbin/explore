@@ -128,9 +128,13 @@ func (o *outliner) build(ctx context.Context, s *session, eng *engine.Engine, ta
 		l, _ := lang.ByID(f.Lang)
 		parsed, ok := s.cache.Lookup(l, f)
 		if !ok {
-			data, reason, err := s.load(f.Path, false)
+			data, reason, err := s.loadWalked(f.Path, false)
 			if err != nil {
 				return nil, err
+			}
+			if reason == skipGone {
+				o.cov.Scanned--
+				continue
 			}
 			var d cache.Digest
 			if reason == "" {

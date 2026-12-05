@@ -51,6 +51,8 @@ type Result struct {
 	Files []FileHits
 	// Skipped counts files that were searchable when walked and no longer are.
 	Skipped walk.Skipped
+	// Unread are those files.
+	Unread []walk.File
 	// Truncated is set when MaxFileHits or MaxHits dropped hits.
 	Truncated bool
 }
@@ -104,7 +106,7 @@ func Inspect[T any](ctx context.Context, fsys fs.FS, files []walk.File, m Matche
 		val  T
 		ok   bool
 	}
-	skipped, err := each(ctx, fsys, files, func(w *worker, f walk.File, data []byte) found {
+	skipped, unread, err := each(ctx, fsys, files, func(w *worker, f walk.File, data []byte) found {
 		if !w.has(data, needles, joined) {
 			return found{}
 		}
@@ -130,7 +132,7 @@ func Inspect[T any](ctx context.Context, fsys fs.FS, files []walk.File, m Matche
 		out = append(out, Inspected[T]{File: f, Hits: hits, Value: r.val})
 		return !capped
 	})
-	res.Skipped = skipped
+	res.Skipped, res.Unread = skipped, unread
 	return out, res, err
 }
 
@@ -140,7 +142,7 @@ func Inspect[T any](ctx context.Context, fsys fs.FS, files []walk.File, m Matche
 func Candidates(ctx context.Context, fsys fs.FS, files []walk.File, needles []string) ([]walk.File, walk.Skipped, error) {
 	want := toBytes(needles)
 	var out []walk.File
-	skipped, err := each(ctx, fsys, files, func(w *worker, _ walk.File, data []byte) bool {
+	skipped, _, err := each(ctx, fsys, files, func(w *worker, _ walk.File, data []byte) bool {
 		return w.has(data, want, nil)
 	}, func(f walk.File, ok bool) bool {
 		if ok {
@@ -268,18 +270,19 @@ func (w *worker) load(fsys fs.FS, name string) ([]byte, reason, error) {
 // each runs work on the text of every file that can still be searched, in
 // parallel, and hands the values to consume in the order of files. It stops
 // when consume returns false. The first read error ends the call.
-func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*worker, walk.File, []byte) T, consume func(walk.File, T) bool) (walk.Skipped, error) {
+func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*worker, walk.File, []byte) T, consume func(walk.File, T) bool) (walk.Skipped, []walk.File, error) {
 	type outcome struct {
 		val T
 		why reason
 	}
 	var skipped walk.Skipped
+	var unread []walk.File
 	workers := make([]worker, max(1, min(runtime.GOMAXPROCS(0), len(files))))
 	batch := len(workers) * batchPerWorker
 	outs := make([]outcome, batch)
 	for lo := 0; lo < len(files); lo += batch {
 		if err := ctx.Err(); err != nil {
-			return skipped, err
+			return skipped, unread, err
 		}
 		chunk := files[lo:min(lo+batch, len(files))]
 		var next atomic.Int64
@@ -312,23 +315,29 @@ func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*
 		}
 		wg.Wait()
 		if err := errors.Join(errs...); err != nil {
-			return skipped, err
+			return skipped, unread, err
 		}
 		for i, f := range chunk {
 			switch outs[i].why {
 			case tooBig:
 				skipped.Size++
+				unread = append(unread, f)
+			case gone:
+				skipped.Gone++
+				unread = append(unread, f)
 			case notUTF8:
 				skipped.Encoding++
+				unread = append(unread, f)
 			case longLines:
 				skipped.LongLines++
+				unread = append(unread, f)
 			case readable:
 				if !consume(f, outs[i].val) {
-					return skipped, nil
+					return skipped, unread, nil
 				}
 			}
 		}
 		clear(outs)
 	}
-	return skipped, nil
+	return skipped, unread, nil
 }

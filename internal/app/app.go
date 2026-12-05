@@ -29,6 +29,9 @@ type Deps struct {
 	Build string
 	// Now is the clock of the progress line. Nil means time.Now.
 	Now func() time.Time
+	// Walked runs after each directory walk and before the files are read, so
+	// a test can change files in between. Nil means nothing runs.
+	Walked func()
 }
 
 // OSDeps returns the Deps of the real process.

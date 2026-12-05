@@ -60,6 +60,9 @@ type Skipped struct {
 	Size      int
 	LongLines int
 	Encoding  int
+	// Gone counts files that vanished or became binary after the walk. They are
+	// in no coverage count.
+	Gone int
 }
 
 // NotSearched counts explicit-only paths that were left out. A directory counts

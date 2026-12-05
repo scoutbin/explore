@@ -223,17 +223,20 @@ func (r findRequest) searchSymbols(ctx context.Context, s *session, eng *engine.
 	if out.results = rank.Find(q, set.files, files, opts); rank.Settled(q, out.results) {
 		return out, nil
 	}
+	for _, f := range res.Unread {
+		known[f.Path] = true
+	}
 	var rest []walk.File
 	for _, f := range set.files {
 		if f.Lang != "" && !known[f.Path] {
 			rest = append(rest, f)
 		}
 	}
-	parsed, failed, err := s.parseAll(ctx, eng, rest)
+	parsed, dropped, failed, err := s.parseAll(ctx, eng, rest)
 	if err != nil {
 		return ranked{}, err
 	}
-	set.skip(walk.Skipped{}, failed, false)
+	set.skip(dropped, failed, false)
 	for i, p := range parsed {
 		if p != nil {
 			files = append(files, rank.File{Path: rest[i].Path, Lang: rest[i].Lang, Symbols: p.Symbols})

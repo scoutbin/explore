@@ -53,7 +53,7 @@ func (c *searchSet) skip(s walk.Skipped, parse int, truncated bool) {
 	c.cov.Skipped.LongLines += s.LongLines
 	c.cov.Skipped.Encoding += s.Encoding
 	c.cov.Skipped.Parse += parse
-	c.cov.Scanned -= s.Size + s.LongLines + s.Encoding + parse
+	c.cov.Scanned -= s.Size + s.LongLines + s.Encoding + s.Gone + parse
 	c.cov.Truncated = c.cov.Truncated || truncated
 }
 
@@ -75,18 +75,19 @@ func (s *session) parse(ctx context.Context, eng *engine.Engine, f walk.File, da
 
 // parseAll returns the symbols of files, which all have a built-in language,
 // from the cache or by parsing them in parallel. A file that is no longer
-// readable has none, and failed counts the files that could not be parsed.
-func (s *session) parseAll(ctx context.Context, eng *engine.Engine, files []walk.File) (parsed []*symbols.File, failed int, err error) {
+// usable has none. skipped counts the files that stopped being text, and
+// failed the files that could not be parsed.
+func (s *session) parseAll(ctx context.Context, eng *engine.Engine, files []walk.File) (parsed []*symbols.File, skipped walk.Skipped, failed int, err error) {
 	return parseEach(ctx, s, eng, files, func(_ walk.File, res *symbols.File) *symbols.File { return res })
 }
 
 // parseEach parses files like parseAll and keeps what reduce makes of each
 // result, so that a call that needs little of every file does not hold them
 // all. reduce runs on several goroutines at once. A file that is no longer
-// readable or cannot be parsed has the zero value.
-func parseEach[T any](ctx context.Context, s *session, eng *engine.Engine, files []walk.File, reduce func(walk.File, *symbols.File) T) (out []T, failed int, err error) {
+// usable or cannot be parsed has the zero value.
+func parseEach[T any](ctx context.Context, s *session, eng *engine.Engine, files []walk.File, reduce func(walk.File, *symbols.File) T) (out []T, skipped walk.Skipped, failed int, err error) {
 	out = make([]T, len(files))
-	var fails, done atomic.Int64
+	var done atomic.Int64
 	var mu sync.Mutex
 	var errs []error
 	var wg sync.WaitGroup
@@ -100,43 +101,52 @@ func parseEach[T any](ctx context.Context, s *session, eng *engine.Engine, files
 				<-sem
 				wg.Done()
 			}()
-			res, unparsable, err := s.parseStored(ctx, eng, f)
+			res, why, err := s.parseStored(ctx, eng, f)
 			if res != nil {
 				out[i] = reduce(f, res)
 			}
-			if unparsable {
-				fails.Add(1)
+			mu.Lock()
+			defer mu.Unlock()
+			switch why {
+			case skipSize:
+				skipped.Size++
+			case skipEncoding:
+				skipped.Encoding++
+			case skipLong:
+				skipped.LongLines++
+			case skipBinary, skipGone:
+				skipped.Gone++
+			case skipParse:
+				failed++
 			}
 			if err != nil {
-				mu.Lock()
 				errs = append(errs, err)
-				mu.Unlock()
 			}
 		}()
 	}
 	wg.Wait()
 	s.progress.Finish()
-	return out, int(fails.Load()), errors.Join(errs...)
+	return out, skipped, failed, errors.Join(errs...)
 }
 
 // parseStored returns the symbols of f from the cache, or reads and parses it.
-// The result is nil for a file that is no longer readable or that could not be
-// parsed, which unparsable tells apart.
-func (s *session) parseStored(ctx context.Context, eng *engine.Engine, f walk.File) (parsed *symbols.File, unparsable bool, err error) {
+// The result is nil for a file that is no longer usable or that could not be
+// parsed, and why says which.
+func (s *session) parseStored(ctx context.Context, eng *engine.Engine, f walk.File) (parsed *symbols.File, why string, err error) {
 	l, _ := lang.ByID(f.Lang)
 	if res, ok := s.cache.Lookup(l, f); ok {
-		return &res, false, nil
+		return &res, "", nil
 	}
-	data, reason, err := s.load(f.Path, false)
+	data, reason, err := s.loadWalked(f.Path, false)
 	if err != nil || reason != "" {
-		return nil, false, err
+		return nil, reason, err
 	}
 	res, d, err := s.extract(ctx, eng, l, data)
 	if err != nil {
-		return nil, true, nil
+		return nil, skipParse, nil
 	}
 	s.cache.Remember(f, d)
-	return &res, false, nil
+	return &res, "", nil
 }
 
 // previewer reads the lines results show, each file once.
@@ -149,12 +159,12 @@ func newPreviewer(s *session) *previewer {
 	return &previewer{s: s, files: map[string]text.Lines{}}
 }
 
-// line returns line n of the file at rel. A file that is no longer text has no
-// lines.
+// line returns line n of the file at rel. A file that is gone or no longer text
+// has no lines.
 func (p *previewer) line(rel string, n int) ([]byte, bool, error) {
 	lines, ok := p.files[rel]
 	if !ok {
-		data, _, err := p.s.load(rel, true)
+		data, _, err := p.s.loadWalked(rel, true)
 		if err != nil {
 			return nil, false, err
 		}

@@ -222,11 +222,11 @@ func (r mapRequest) survey(ctx context.Context, s *session, eng *engine.Engine, 
 			parsed = append(parsed, f)
 		}
 	}
-	found, failed, err := parseEach(ctx, s, eng, parsed, factsOf)
+	found, dropped, failed, err := parseEach(ctx, s, eng, parsed, factsOf)
 	if err != nil {
 		return nil, err
 	}
-	set.skip(walk.Skipped{}, failed, false)
+	set.skip(dropped, failed, false)
 	facts := make(map[string]*fileFacts, len(parsed))
 	var live []walk.File
 	var liveFacts []*fileFacts
@@ -301,7 +301,7 @@ func languagesOf(files []walk.File) []mapLanguage {
 func readManifests(s *session, paths []string) ([]detect.Manifest, error) {
 	var out []detect.Manifest
 	for _, p := range paths {
-		data, reason, err := s.load(p, false)
+		data, reason, err := s.loadWalked(p, false)
 		if err != nil {
 			return nil, err
 		}

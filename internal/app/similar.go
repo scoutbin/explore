@@ -175,7 +175,7 @@ func usableTarget(t target) (target, error) {
 // search finds the functions like the target in the files of the set and
 // returns them in rank order.
 func (r similarRequest) search(ctx context.Context, s *session, eng *engine.Engine, set *searchSet, t target) ([]similarHit, error) {
-	found, failed, err := parseEach(ctx, s, eng, set.files, func(f walk.File, res *symbols.File) []similarHit {
+	found, dropped, failed, err := parseEach(ctx, s, eng, set.files, func(f walk.File, res *symbols.File) []similarHit {
 		var hits []similarHit
 		for _, sym := range res.Symbols {
 			if !sym.Kind.Callable() || sym.Shape.Size == 0 || (f.Path == t.selfPath && sym.StartLine == t.selfLine) {
@@ -191,7 +191,7 @@ func (r similarRequest) search(ctx context.Context, s *session, eng *engine.Engi
 	if err != nil {
 		return nil, err
 	}
-	set.skip(walk.Skipped{}, failed, false)
+	set.skip(dropped, failed, false)
 	hits := slices.Concat(found...)
 	slices.SortFunc(hits, func(a, b similarHit) int {
 		return cmp.Or(

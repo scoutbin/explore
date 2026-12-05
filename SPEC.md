@@ -332,7 +332,7 @@ Result fields:
 
 `plugin` and `cache` documents have no `omitted`, `coverage` or `budget` fields.
 
-`coverage.scanned` counts the files of the file set that the call read or took from the cache. Skipped files are counted only under `skipped`, so `scanned` plus all `skipped` counts is the size of the file set after filters. Hidden files are in neither.
+`coverage.scanned` counts the files of the file set that the call read or took from the cache. Skipped files are counted only under `skipped`, so `scanned` plus all `skipped` counts is the size of the file set after filters. Hidden files are in neither. A file that vanishes or becomes binary after the walk is in neither as well, and no call fails on it. A file that becomes too big, not UTF-8 or long-lined after the walk is counted under its reason.
 
 Content in JSON is the file's text as is. JSON encoding handles control characters, and file content sits only in `preview`, `lines` and `signature` fields, apart from explore's own fields.
 
