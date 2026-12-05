@@ -215,15 +215,24 @@ func TestDocumentBudget(t *testing.T) {
 		if err := json.Unmarshal(out, &parsed); err != nil {
 			t.Fatal(err)
 		}
-		if want := output.Tokens(len(out)); parsed.Budget.Used != want {
-			t.Fatalf("size %d: used = %d, want the tokens of the document itself, %d", size, parsed.Budget.Used, want)
+		// The echo of the call is not counted: the same document without it
+		// has the same budget.used, and that is the tokens of the document itself.
+		bareDoc := doc
+		bareDoc.Input = output.Input{}
+		bareDoc.Omitted = &output.Omitted{Count: omitted.Count, Refs: omitted.Refs}
+		bare, err := bareDoc.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := output.Tokens(len(bare)); parsed.Budget.Used != want {
+			t.Fatalf("size %d: used = %d, want the tokens of the document without its echo, %d", size, parsed.Budget.Used, want)
 		}
 		over, err := output.Doc{Command: "outline", Input: input, Omitted: omitted, Limit: 200}.Overhead()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := over + len(raw); len(out) > want {
-			t.Fatalf("size %d: document is %d bytes, overhead plus result is %d", size, len(out), want)
+		if want := over + len(raw); len(bare) > want {
+			t.Fatalf("size %d: document is %d bytes, overhead plus result is %d", size, len(bare), want)
 		}
 	}
 }

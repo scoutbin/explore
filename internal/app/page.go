@@ -169,3 +169,12 @@ func fitRefs(refs []string, budget int, size func(refs []string) int) []string {
 	}
 	return fit
 }
+
+// counted is the size in bytes of out that counts against the budget: all of
+// text, and a JSON document without the echo of the call.
+func counted(out []byte, asJSON bool) int {
+	if asJSON {
+		return output.CountedSize(out)
+	}
+	return len(out)
+}

@@ -160,10 +160,25 @@ func parse(t *testing.T, stdout string) document {
 	return d
 }
 
-// withinBudget fails when stdout is more estimated tokens than the budget.
+// withinBudget fails when stdout is more estimated tokens than the budget. The
+// input and the next command of a JSON document echo the call and are not
+// counted.
 func withinBudget(t *testing.T, stdout string, budget int) {
 	t.Helper()
-	if got := output.Tokens(len(stdout)); got > budget {
+	size := len(stdout)
+	var echo struct {
+		Input   json.RawMessage `json:"input"`
+		Omitted *struct {
+			Next json.RawMessage `json:"next"`
+		} `json:"omitted"`
+	}
+	if json.Unmarshal([]byte(stdout), &echo) == nil && echo.Input != nil {
+		size -= len(echo.Input)
+		if echo.Omitted != nil {
+			size -= len(echo.Omitted.Next)
+		}
+	}
+	if got := output.Tokens(size); got > budget {
 		t.Fatalf("output is %d tokens, budget is %d:\n%s", got, budget, stdout)
 	}
 }

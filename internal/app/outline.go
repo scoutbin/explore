@@ -186,7 +186,7 @@ func (a *app) emitOutline(o *outliner) error {
 			if err != nil {
 				return err
 			}
-			if output.Tokens(len(b)) > o.opts.budget {
+			if output.Tokens(counted(b, o.opts.json)) > o.opts.budget {
 				break
 			}
 			refs++
@@ -221,7 +221,7 @@ func (o *outliner) fit(avail int) (k int, ok bool, err error) {
 	k, ok = output.Fit(avail, o.opts.budget, func(k int) int {
 		b, e := o.render(k, 0)
 		err = e
-		return len(b)
+		return counted(b, o.opts.json)
 	})
 	return k, ok && (avail == 0 || k > 0), err
 }

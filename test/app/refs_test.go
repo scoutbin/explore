@@ -187,7 +187,7 @@ func TestRefsJSON(t *testing.T) {
 	}
 
 	t.Run("a budget too small for the document", func(t *testing.T) {
-		got := run(t, dir, "refs", "Open", "--json", "--budget", "100")
+		got := run(t, fixture(t, wide), "refs", "Target", "--json", "--budget", "100")
 		validate(t, s, got.stdout)
 		if got.code != 2 || !strings.Contains(got.stderr, "--budget 100 is too small") {
 			t.Fatalf("%+v", got)

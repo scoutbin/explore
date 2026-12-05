@@ -32,13 +32,13 @@ func TestTooSmallBudgetNamesTheSmallestThatFits(t *testing.T) {
 		args []string
 	}{
 		{"find text", func(t *testing.T) string { return fixture(t, wide) }, []string{"find", "AAAA"}},
-		{"find json", func(t *testing.T) string { return fixture(t, findFiles) }, []string{"find", "store", "--json"}},
+		{"find json", func(t *testing.T) string { return fixture(t, wide) }, []string{"find", "AAAA", "--json"}},
 		{"refs text", func(t *testing.T) string { return fixture(t, wide) }, []string{"refs", "Target"}},
-		{"refs json", func(t *testing.T) string { return fixture(t, refsFiles) }, []string{"refs", "Open", "--json"}},
+		{"refs json", func(t *testing.T) string { return fixture(t, wide) }, []string{"refs", "Target", "--json"}},
 		{"outline text", func(t *testing.T) string { return fixture(t, wide) }, []string{"outline", "wide.go"}},
-		{"outline json", func(t *testing.T) string { return fixture(t, nil) }, []string{"outline", ".", "--json"}},
+		{"outline json", func(t *testing.T) string { return fixture(t, wide) }, []string{"outline", "wide.go", "--json"}},
 		{"show text", func(t *testing.T) string { return fixture(t, files{"wide.txt": strings.Repeat("A", 2000) + "\n"}) }, []string{"show", "wide.txt"}},
-		{"show json", func(t *testing.T) string { return fixture(t, files{"big.py": bigPy()}) }, []string{"show", "big.py", "--json"}},
+		{"show json", func(t *testing.T) string { return fixture(t, files{"wide.txt": strings.Repeat("A", 2000) + "\n"}) }, []string{"show", "wide.txt", "--json"}},
 		{"map text", func(t *testing.T) string { return fixture(t, longExts()) }, []string{"map"}},
 		{"map json", func(t *testing.T) string { return fixture(t, mapFiles) }, []string{"map", "--json"}},
 	}

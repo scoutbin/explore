@@ -73,29 +73,21 @@ func spell(args []string, f func(string) string) []string {
 }
 
 // sameJSON reports whether two JSON documents agree apart from what a call
-// echoes of itself and what the budget cuts. A document counts its echoed
-// input against the budget, so the call with the longer input may show fewer
-// results: the results of one must be the leading results of the other. The
-// input, the command that continues the call, what was omitted and the budget
-// used are not compared. Other output is compared whole.
+// echoes of itself: the input and the command that continues the call. The
+// budget does not count that echo, so the results are the same.
 func sameJSON(t *testing.T, got, want string) bool {
 	t.Helper()
 	var g, w map[string]any
 	if json.Unmarshal([]byte(got), &g) != nil || json.Unmarshal([]byte(want), &w) != nil {
 		return got == want
 	}
-	gr, _ := g["results"].([]any)
-	wr, _ := w["results"].([]any)
-	n := min(len(gr), len(wr))
 	for _, doc := range []map[string]any{g, w} {
 		delete(doc, "input")
-		delete(doc, "omitted")
-		delete(doc, "results")
-		if budget, ok := doc["budget"].(map[string]any); ok {
-			delete(budget, "used")
+		if omitted, ok := doc["omitted"].(map[string]any); ok {
+			delete(omitted, "next")
 		}
 	}
-	return reflect.DeepEqual(g, w) && reflect.DeepEqual(gr[:n], wr[:n])
+	return reflect.DeepEqual(g, w)
 }
 
 func TestOutputIsIdenticalAcrossInvocations(t *testing.T) {

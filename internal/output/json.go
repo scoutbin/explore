@@ -100,21 +100,35 @@ type Doc struct {
 	Limit int
 }
 
-// Overhead is the size in bytes of the document without results. The budget
-// digits are taken at their widest, so it never underestimates.
+// counted is the document as the budget counts it: without the echo of the
+// call, that is the input and the command that continues it, which depend on
+// how the call was spelled and not on what it found.
+func (d Doc) counted() Doc {
+	d.Input = Input{}
+	if d.Omitted != nil {
+		o := *d.Omitted
+		o.Next = ""
+		d.Omitted = &o
+	}
+	return d
+}
+
+// Overhead is the size in bytes of the document without results and without
+// the echo of the call. The budget digits are taken at their widest, so it
+// never underestimates.
 func (d Doc) Overhead() (int, error) {
 	d.Results = nil
-	b, err := d.render(d.Limit)
+	b, err := d.counted().render(d.Limit)
 	return len(b), err
 }
 
 // Marshal writes the document. Its budget.used is the estimate of the
-// document itself, which has to settle because the number is part of the
-// document.
+// document without the echo of the call, which has to settle because the
+// number is part of the document.
 func (d Doc) Marshal() ([]byte, error) {
 	used := 0
 	for range 8 {
-		b, err := d.render(used)
+		b, err := d.counted().render(used)
 		if err != nil {
 			return nil, err
 		}
@@ -122,9 +136,21 @@ func (d Doc) Marshal() ([]byte, error) {
 			used = t
 			continue
 		}
-		return b, nil
+		return d.render(used)
 	}
 	return nil, errors.New("budget used does not settle")
+}
+
+// CountedSize is the size in bytes of a document written by Marshal as the
+// budget counts it, rounded up to whole tokens, the precision the budget has.
+// It is the budget.used the document states.
+func CountedSize(doc []byte) int {
+	i := bytes.LastIndex(doc, []byte(`"used":`))
+	if i < 0 {
+		return len(doc)
+	}
+	used, _ := strconv.Atoi(string(bytes.TrimRight(doc[i+len(`"used":`):], "}\n")))
+	return used * 4
 }
 
 func (d Doc) render(used int) ([]byte, error) {
