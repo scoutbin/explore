@@ -100,7 +100,7 @@ func (a *app) similar(c *cli.Context) error {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	eng := engine.New(ctx, s.compiled)
+	eng := s.newEngine(ctx)
 	defer eng.Close(ctx)
 	t, err := req.resolve(ctx, s, eng)
 	if err != nil {

@@ -119,7 +119,7 @@ func (a *app) find(c *cli.Context) error {
 		return a.emit(p)
 	}
 	ctx := context.Background()
-	eng := engine.New(ctx, s.compiled)
+	eng := s.newEngine(ctx)
 	defer eng.Close(ctx)
 	var found ranked
 	if req.contentOnly {

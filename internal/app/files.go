@@ -1,15 +1,20 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/scoutbin/explore/internal/cache"
 	"github.com/scoutbin/explore/internal/hidden"
@@ -33,6 +38,11 @@ const (
 	skipParse    = "parse"
 )
 
+// retryTimeout is the time limit of the retry of a parse that ran out of the
+// time limit of the engine of the call. Files are parsed in parallel, so a parse
+// that is slow because the machine is busy gets a limit that busy does not reach.
+const retryTimeout = 10 * time.Second
+
 // session is the root a call works in, with the file system view that cannot
 // leave it. cache is nil when the call does not use it. compiled is the
 // directory for compiled grammars, empty when they are compiled in memory.
@@ -45,6 +55,16 @@ type session struct {
 	progress *progress.Reporter
 	// walked runs after each walk, see Deps.Walked.
 	walked func()
+	// parseTimeout and retryTimeout are the limits of Deps, zero when unset.
+	parseTimeout, retryTimeout time.Duration
+	// warn writes a warning line to stderr.
+	warn func(format string, args ...any)
+	// mu guards slow and broken. slow parses the files that ran out of the time
+	// limit of the engine of the call, one at a time, and is created by the
+	// first one. broken is the languages whose grammar failed to load.
+	mu     sync.Mutex
+	slow   *engine.Engine
+	broken map[string]bool
 	// extracted counts the files this call parsed, not taking from the cache.
 	extracted atomic.Int64
 }
@@ -64,7 +84,8 @@ func (a *app) open(opts options) (*session, error) {
 		a.note("warning: compiled code cache ignored: %s: %v", compiled, err)
 		compiled = ""
 	}
-	return &session{root: r, fsys: fsys, cache: c, compiled: compiled, progress: a.reporter(parsingLine), walked: a.deps.Walked}, nil
+	return &session{root: r, fsys: fsys, cache: c, compiled: compiled, progress: a.reporter(parsingLine), walked: a.deps.Walked,
+		parseTimeout: a.deps.ParseTimeout, retryTimeout: a.deps.RetryTimeout, warn: a.note}, nil
 }
 
 // openCache returns the cache of the call, or nil with a warning when the
@@ -82,6 +103,12 @@ func (a *app) openCache(opts options, r root.Root) *cache.Cache {
 }
 
 func (s *session) Close() {
+	if s.slow != nil {
+		s.slow.Close(context.Background())
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.broken)) {
+		s.warn("warning: grammar for %s failed to load, so its files are skipped", id)
+	}
 	s.cache.Close()
 	s.fsys.Close()
 }
@@ -103,6 +130,26 @@ func (s *session) walk(o walk.Options) (walk.Result, error) {
 	return res, err
 }
 
+// newEngine returns the engine of a call.
+func (s *session) newEngine(ctx context.Context) *engine.Engine {
+	if s.parseTimeout == 0 {
+		return engine.New(ctx, s.compiled)
+	}
+	return engine.New(ctx, s.compiled, engine.WithParseTimeout(s.parseTimeout))
+}
+
+// extractSlow parses data with the longer limit of the retry. Retries run one
+// at a time, so that a file that ran out of time because the others were
+// parsing at once does not meet the same load again.
+func (s *session) extractSlow(ctx context.Context, l lang.Language, data []byte) (symbols.File, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slow == nil {
+		s.slow = engine.New(ctx, s.compiled, engine.WithParseTimeout(cmp.Or(s.retryTimeout, retryTimeout)))
+	}
+	return s.slow.Extract(ctx, l, data)
+}
+
 // extract returns the symbols of data, parsed as l, from the cache when it has
 // them. The digest of data comes with them for Remember.
 func (s *session) extract(ctx context.Context, eng *engine.Engine, l lang.Language, data []byte) (symbols.File, cache.Digest, error) {
@@ -111,6 +158,17 @@ func (s *session) extract(ctx context.Context, eng *engine.Engine, l lang.Langua
 		return res, d, nil
 	}
 	res, err := eng.Extract(ctx, l, data)
+	if errors.Is(err, engine.ErrTimeout) {
+		res, err = s.extractSlow(ctx, l, data)
+	}
+	if errors.Is(err, engine.ErrGrammar) {
+		s.mu.Lock()
+		if s.broken == nil {
+			s.broken = map[string]bool{}
+		}
+		s.broken[l.ID] = true
+		s.mu.Unlock()
+	}
 	if err == nil {
 		s.extracted.Add(1)
 		s.cache.Put(l, d, res)

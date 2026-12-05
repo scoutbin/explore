@@ -66,7 +66,7 @@ func (a *app) mapCommand(c *cli.Context) error {
 		}
 	}
 	ctx := context.Background()
-	eng := engine.New(ctx, s.compiled)
+	eng := s.newEngine(ctx)
 	defer eng.Close(ctx)
 	m, err := req.survey(ctx, s, eng, &set)
 	if err != nil {

@@ -1,7 +1,7 @@
 github.com/scoutbin/spine v0.0.0-20261204184800-21f2426d5c69 h1:l1KFZn9Sflr0ecEQSe3u7cA10BWVUJ08DyhrePrlr7Y=
 github.com/scoutbin/spine v0.0.0-20261204184800-21f2426d5c69/go.mod h1:C40bIi7xobtD6+6+qj1dKaVoCblOQqUIY/COWKs72vw=
-github.com/scoutbin/syntax v0.0.0-20261204100309-83496990b6ed h1:N3m7AdIYNoRMo1GEgSVSB4MJ00Bcs0UypnBTQDCw1pA=
-github.com/scoutbin/syntax v0.0.0-20261204100309-83496990b6ed/go.mod h1:5LSzDkx3/D5RtQnOqC5XWliqI2WyPjCRTqO3GmFCEmw=
+github.com/scoutbin/syntax v0.0.0-20261205163143-13b573afda69 h1:zjqDTQg+DPg7SFTh5RrXbpgoiukk0UBWRyy3voGoBB0=
+github.com/scoutbin/syntax v0.0.0-20261205163143-13b573afda69/go.mod h1:5LSzDkx3/D5RtQnOqC5XWliqI2WyPjCRTqO3GmFCEmw=
 github.com/tetratelabs/wazero v1.12.0 h1:DuWcpNu/FzgEXgGBDp8J1Spc+CWOvvtvVyjKlaZopYU=
 github.com/tetratelabs/wazero v1.12.0/go.mod h1:LvKtzl2RqO4gyF27BiXU+nKAjcV8f38U+kP/q2vgxh0=
 golang.org/x/sys v0.44.0 h1:ildZl3J4uzeKP07r2F++Op7E9B29JRUy+a27EibtBTQ=

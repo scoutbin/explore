@@ -33,6 +33,12 @@ type Deps struct {
 	// Walked runs after each directory walk and before the files are read, so
 	// a test can change files in between. Nil means nothing runs.
 	Walked func()
+	// ParseTimeout is the time limit of one parse in the parallel pass. Zero
+	// means engine.DefaultParseTimeout.
+	ParseTimeout time.Duration
+	// RetryTimeout is the time limit of the sequential retry of the parses that
+	// hit ParseTimeout. Zero means retryTimeout.
+	RetryTimeout time.Duration
 }
 
 // OSDeps returns the Deps of the real process.

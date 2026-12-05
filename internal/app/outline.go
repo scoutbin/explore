@@ -80,7 +80,7 @@ func (a *app) outline(c *cli.Context) error {
 		return err
 	}
 	ctx := context.Background()
-	eng := engine.New(ctx, s.compiled)
+	eng := s.newEngine(ctx)
 	defer eng.Close(ctx)
 	o := &outliner{arg: arg, opts: opts, offset: offset, depth: depth, cov: coverageOf(res.Coverage)}
 	if o.entries, err = o.build(ctx, s, eng, target, info.IsDir(), res.Files); err != nil {

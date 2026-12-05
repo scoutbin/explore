@@ -612,7 +612,7 @@ Adding to the list is a security fix and ships in a patch release. Removing an e
   - It can only add. A `!` line negates only an earlier line of the same file. It cannot reveal a built-in hidden file, and a nested `.exploreignore` cannot reveal what a parent one hid.
   - It is meant to be committed, so every developer and agent on the repository gets the same protection without setup.
   - explore reads `.exploreignore` files itself and never shows their content: the files themselves are hidden, so the list of hidden paths is not exposed through explore.
-- **Isolated parsing.** Grammars, built-in and plugin, parse untrusted source inside WebAssembly with their own linear memory and no host functions beyond memory allocation. Each instance has a memory cap (256 MiB) and each parse has a time limit (2 s). A grammar that crashes, hangs or runs out of memory on a crafted file fails that one file, which is counted in coverage as `parse`, not the call. The time limit depends on the machine, so a `parse` skip is never cached and the next call tries the file again.
+- **Isolated parsing.** Grammars, built-in and plugin, parse untrusted source inside WebAssembly with their own linear memory and no host functions beyond memory allocation. Each instance has a memory cap (256 MiB) and each parse has a time limit (2 s). A grammar that crashes, hangs or runs out of memory on a crafted file fails that one file, which is counted in coverage as `parse`, not the call. Files are parsed in parallel, so a parse that runs out of the time limit is tried again, one at a time, with a limit of 10 s before it counts as skipped: a busy machine does not change what is parsed. A grammar that cannot be loaded makes every file of its language a `parse` skip and is reported by one warning line on stderr naming the language. The time limit depends on the machine, so a `parse` skip is never cached and the next call tries the file again.
 - **Pinned code.** explore loads only modules embedded at build time and verified by `grammars.lock`, and plugins installed by the user and verified by `plugins.lock` (section 7).
 - **Safe terminal output.** Control characters and escape sequences in file content and paths are escaped in text output, so a crafted file cannot rewrite the terminal.
 - **Bounded.** Size, line length and file count limits (section 3) keep every call finite.
@@ -680,7 +680,7 @@ Performance comes second, after security.
 
 Output:
 
-- Running each command twice on an unchanged root gives byte-identical output, with and without the cache, when no file hits a parse limit.
+- Running each command twice on an unchanged root gives byte-identical output, with and without the cache, when no file hits a parse limit, the retry after the time limit included.
 - A second `map` on an unchanged root gives output and exit code identical to the first and to `--no-cache`, without parsing a file. After a file is edited, added or removed, or after a flag changes, `map` gives output identical to `--no-cache`. A corrupt stored map is a miss.
 - Editing a file without changing its size, within the same second as the previous call, changes the next call's output.
 - With `--budget N` for any N of at least 100, stdout is no more than N estimated tokens in text and JSON, and the omitted footer (on stderr in text) and `omitted` block list everything that was cut. Following `next` until no footer is left yields every result exactly once. `--budget 99` is a usage error. A call that fails because its budget is too small exits 2 with the smallest budget that fits, and rerunning it with that budget succeeds while one token less fails.
@@ -716,7 +716,7 @@ Languages:
 - A lowercase word such as `readfile` finds `ReadFile`, `readFile` and `read_file`, and not `ReadAFile`.
 - A word of five letters finds a name one typo away and a word of nine letters one two typos away, a word of four letters finds neither, and a typo match ranks below a prefix match and above a path or content match.
 - `refs` lists a file of code before a test file that has more sites.
-- A file that makes a grammar exceed the parse time limit or memory cap is counted as skipped for `parse`, and the rest of the call completes.
+- A file that makes a grammar exceed the parse time limit or memory cap is counted as skipped for `parse`, and the rest of the call completes. A file that exceeds only the first time limit is parsed by the retry and gives the same output as a call where it never ran out of time.
 - A file with a syntax error still yields the symbols outside the broken region.
 
 Security:

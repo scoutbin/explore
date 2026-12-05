@@ -11,7 +11,6 @@ import (
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
 	"github.com/scoutbin/spine/cli"
-	"github.com/scoutbin/syntax/engine"
 	"github.com/scoutbin/syntax/symbols"
 )
 
@@ -119,7 +118,7 @@ func (a *app) cacheBuild(c *cli.Context) (cacheBuilt, error) {
 		}
 	}
 	ctx := context.Background()
-	eng := engine.New(ctx, s.compiled)
+	eng := s.newEngine(ctx)
 	defer eng.Close(ctx)
 	stored, dropped, failed, err := parseEach(ctx, s, eng, grammar, func(walk.File, *symbols.File) bool { return true })
 	if err != nil {
