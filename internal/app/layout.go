@@ -78,7 +78,7 @@ func full(b *block) []seg { return []seg{{a: b.start, b: b.end}} }
 func (v *view) layout(p *prepared, avail int) ([]seg, int, bool) {
 	size := func(segs []seg) int { return len(v.piece(p, segs)) }
 	segs := full(p.block)
-	if n := size(segs); n <= avail {
+	if n := size(segs); v.opts.all || n <= avail {
 		return segs, n, true
 	}
 	for _, s := range p.inner() {

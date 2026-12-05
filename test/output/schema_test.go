@@ -67,6 +67,7 @@ func TestSchemaDocuments(t *testing.T) {
 		{"cache document with a budget", `{` + envelope + `,"command":"cache","results":[{"path":"/c","freed":10}]}`, false},
 		{"unknown command", `{` + envelope + `,"command":"explode","results":[]}`, false},
 		{"budget below the minimum", `{"schema":"explore/1","command":"show","input":{"flags":{}},"results":[],"coverage":{"scanned":0,"skipped":{},"notSearched":{}},"budget":{"limit":99,"used":1}}`, false},
+		{"budget of a call with --all", `{"schema":"explore/1","command":"show","input":{"flags":{}},"results":[],"coverage":{"scanned":0,"skipped":{},"notSearched":{}},"budget":{"limit":0,"used":1}}`, true},
 		{"fractional line", `{` + envelope + `,"command":"show","results":[{"ref":"a:1","path":"a","line":1.5,"end":2,"tier":"text","lines":[]}]}`, false},
 	}
 	s := compile(t)

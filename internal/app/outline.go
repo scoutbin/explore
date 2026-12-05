@@ -163,17 +163,21 @@ func (o *outliner) build(ctx context.Context, s *session, eng *engine.Engine, ta
 
 func (a *app) emitOutline(o *outliner) error {
 	avail := len(o.entries) - min(o.offset, len(o.entries))
-	k, ok, err := o.fit(avail)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return tooSmall("for this output", o.opts.budget, func(budget int) bool {
-			q := *o
-			q.opts.budget = budget
-			_, ok, _ := q.fit(avail)
-			return ok
-		})
+	k := avail
+	if !o.opts.all {
+		var ok bool
+		var err error
+		if k, ok, err = o.fit(avail); err != nil {
+			return err
+		}
+		if !ok {
+			return tooSmall("for this output", o.opts.budget, func(budget int) bool {
+				q := *o
+				q.opts.budget = budget
+				_, ok, _ := q.fit(avail)
+				return ok
+			})
+		}
 	}
 	refs := 0
 	if o.opts.json && k < avail {

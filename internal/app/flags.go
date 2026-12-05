@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,7 +28,9 @@ const (
 
 // options are the flags every command shares.
 type options struct {
-	json          bool
+	json bool
+	// all lifts the budget and the result limit, and budget is then 0.
+	all           bool
 	budget        int
 	defaultBudget int
 	root          string
@@ -35,12 +38,22 @@ type options struct {
 }
 
 func commonOptions(c *cli.Context, defaultBudget int) (options, error) {
-	budget, err := intFlag(c, "budget", output.MinBudget)
-	if err != nil {
-		return options{}, err
+	all, budget := c.Bool("all"), 0
+	switch given := c.String("budget"); {
+	case all && given != "":
+		return options{}, usage("--all cannot be combined with --budget")
+	case !all:
+		if given == "" {
+			given = strconv.Itoa(defaultBudget)
+		}
+		var err error
+		if budget, err = parseInt("budget", given, output.MinBudget); err != nil {
+			return options{}, err
+		}
 	}
 	return options{
 		json:          c.Bool("json"),
+		all:           all,
 		budget:        budget,
 		defaultBudget: defaultBudget,
 		root:          c.String("root"),
@@ -53,6 +66,9 @@ func commonOptions(c *cli.Context, defaultBudget int) (options, error) {
 // the smallest budget.
 func (o options) flags(extra map[string]any) map[string]any {
 	m := map[string]any{"budget": o.budget}
+	if o.all {
+		m = map[string]any{"all": true}
+	}
 	for k, v := range extra {
 		m[k] = v
 	}
@@ -69,7 +85,9 @@ func (o options) flags(extra map[string]any) map[string]any {
 // from the default, the root, and the output format.
 func (o options) carry(budget int) []string {
 	var args []string
-	if budget != o.defaultBudget {
+	if o.all {
+		args = append(args, "--all")
+	} else if budget != o.defaultBudget {
 		args = append(args, "--budget", strconv.Itoa(budget))
 	}
 	if o.root != "" {
@@ -86,9 +104,13 @@ func (o options) carry(budget int) []string {
 
 // intFlag parses a string flag as a whole number of at least min.
 func intFlag(c *cli.Context, name string, min int) (int, error) {
-	n, err := strconv.Atoi(c.String(name))
+	return parseInt(name, c.String(name), min)
+}
+
+func parseInt(name, value string, min int) (int, error) {
+	n, err := strconv.Atoi(value)
 	if err != nil || n < min {
-		return 0, usage("--%s must be a whole number of at least %d, got %q", name, min, c.String(name))
+		return 0, usage("--%s must be a whole number of at least %d, got %q", name, min, value)
 	}
 	return n, nil
 }
@@ -172,21 +194,57 @@ func (f filters) carry() []string {
 	return args
 }
 
-// paging is the --limit and --offset of a call.
-type paging struct{ limit, offset int }
+// paging is the --limit and --offset of a call. With all there is no limit.
+type paging struct {
+	limit, offset int
+	all           bool
+}
 
 func pagingFlags(limit int) []cli.Flag {
 	return []cli.Flag{
-		{Name: "limit", Kind: cli.KindString, Default: strconv.Itoa(limit), Help: "Most results to return"},
+		{Name: "limit", Kind: cli.KindString, Help: fmt.Sprintf("Most results to return, %d by default", limit)},
 		{Name: "offset", Kind: cli.KindString, Default: "0", Help: "Skip the first n results"},
 	}
 }
 
-func pagingOf(c *cli.Context) (paging, error) {
-	limit, err := intFlag(c, "limit", 1)
-	if err != nil {
-		return paging{}, err
+func pagingOf(c *cli.Context, defaultLimit int) (paging, error) {
+	all, limit := c.Bool("all"), 0
+	switch given := c.String("limit"); {
+	case all && given != "":
+		return paging{}, usage("--all cannot be combined with --limit")
+	case !all:
+		if given == "" {
+			given = strconv.Itoa(defaultLimit)
+		}
+		var err error
+		if limit, err = parseInt("limit", given, 1); err != nil {
+			return paging{}, err
+		}
 	}
 	offset, err := intFlag(c, "offset", 0)
-	return paging{limit, offset}, err
+	return paging{limit, offset, all}, err
+}
+
+// take is how many of n results the page holds.
+func (p paging) take(n int) int {
+	if p.all {
+		return n
+	}
+	return min(p.limit, n)
+}
+
+// flags is the paging in the flags of the JSON input.
+func (p paging) flags() map[string]any {
+	if p.all {
+		return map[string]any{"offset": p.offset}
+	}
+	return map[string]any{"limit": p.limit, "offset": p.offset}
+}
+
+// carry lists the limit a continuation repeats, when it is not the default.
+func (p paging) carry(defaultLimit int) []string {
+	if p.all || p.limit == defaultLimit {
+		return nil
+	}
+	return []string{"--limit", strconv.Itoa(p.limit)}
 }

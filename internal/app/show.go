@@ -147,7 +147,7 @@ func (v *view) compose(blocks []*block) (out []byte, footer string, shownCount i
 		}
 	}
 	out, err = v.render(done, omitted, refs)
-	if err != nil || output.Tokens(len(out)) > v.opts.budget {
+	if err != nil || !v.opts.all && output.Tokens(len(out)) > v.opts.budget {
 		return nil, "", 0, "", err
 	}
 	if !v.opts.json && len(omitted) > 0 {

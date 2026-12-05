@@ -111,6 +111,9 @@ func (p *page) fit(total int) (k int, ok bool, body func(k int) int) {
 		}
 		return sizes[k]
 	}
+	if p.opts.all {
+		return len(p.pieces), true, body
+	}
 	cost := func(k int) int {
 		if p.opts.json {
 			return p.overhead(k, total, nil) + body(k)

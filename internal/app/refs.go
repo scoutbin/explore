@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/scoutbin/explore/internal/output"
@@ -42,7 +41,7 @@ func (a *app) refs(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	pg, err := pagingOf(c)
+	pg, err := pagingOf(c, defaultRefsLimit)
 	if err != nil {
 		return err
 	}
@@ -131,7 +130,7 @@ func (u usageSite) ref() string { return lineRef(u.file.Path, u.Line, u.Line) }
 
 func (r refsRequest) page(s *session, set searchSet, sites []usageSite) (*page, error) {
 	avail := sites[min(r.paging.offset, len(sites)):]
-	shown := avail[:min(r.paging.limit, len(avail))]
+	shown := avail[:r.paging.take(len(avail))]
 	p := &page{
 		command: "refs", opts: r.opts, cov: set.cov, offset: r.paging.offset,
 		input:  output.Input{Query: r.symbol, Scope: r.paths, Flags: r.inputFlags()},
@@ -152,17 +151,14 @@ func (r refsRequest) page(s *session, set searchSet, sites []usageSite) (*page, 
 }
 
 func (r refsRequest) inputFlags() map[string]any {
-	m := r.opts.flags(map[string]any{"limit": r.paging.limit, "offset": r.paging.offset})
+	m := r.opts.flags(r.paging.flags())
 	r.filters.flags(m)
 	return m
 }
 
 func (r refsRequest) carry() []string {
 	args := r.filters.carry()
-	if r.paging.limit != defaultRefsLimit {
-		args = append(args, "--limit", strconv.Itoa(r.paging.limit))
-	}
-	return args
+	return append(args, r.paging.carry(defaultRefsLimit)...)
 }
 
 // piece renders one site: its ref, how it was found, the symbol around it and

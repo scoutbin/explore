@@ -124,7 +124,8 @@ func (a *app) commands() []*cli.Command {
 
 func commonFlags(budget int) []cli.Flag {
 	return []cli.Flag{
-		{Name: "budget", Kind: cli.KindString, Default: fmt.Sprint(budget), Help: "Output cap in estimated tokens"},
+		{Name: "budget", Kind: cli.KindString, Help: fmt.Sprintf("Output cap in estimated tokens, %d by default", budget)},
+		{Name: "all", Kind: cli.KindBool, Help: "No result limit and no budget. Not with --limit or --budget"},
 		{Name: "root", Kind: cli.KindString, Help: "Root directory"},
 		{Name: "no-cache", Kind: cli.KindBool, Help: "Neither read nor write the cache for this call"},
 	}

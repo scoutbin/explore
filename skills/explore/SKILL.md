@@ -10,4 +10,4 @@ compatibility: Requires the explore CLI (brew install scoutbin/tap/explore or np
 - `explore show <path#Symbol | path:a-b | Type.member>` - the code itself.
 - `explore refs <Symbol | Type.member>` - usage sites; `explore similar <path#Symbol>` - same-shaped functions.
 
-Stdout is results only, one per line, safe to pipe. Footers go to stderr: when it has an omitted line, run the continue command it gives (`--offset` or a larger `--budget`). Exit 1 means no results, 2 a usage or path error. Add `--json` for structured output.
+Stdout is results only, one per line, safe to pipe. Footers go to stderr: when it has an omitted line, run the continue command it gives (`--offset` or a larger `--budget`). Exit 1 means no results, 2 a usage or path error. Add `--all` to lift the result limit and the budget (not with `--limit` or `--budget`), for example before `grep` or `sort`. Add `--json` for structured output.

@@ -80,7 +80,11 @@
       "type": "object",
       "required": ["limit", "used"],
       "properties": {
-        "limit": { "type": "integer", "minimum": 100 },
+        "limit": {
+          "type": "integer",
+          "oneOf": [{ "const": 0 }, { "minimum": 100 }],
+          "description": "The budget in estimated tokens, or 0 for a call with --all, which has none"
+        },
         "used": { "type": "integer", "minimum": 0 }
       }
     },

@@ -317,20 +317,22 @@ func (r mapRequest) render(m *mapModel, cov output.Coverage) (out []byte, footer
 		}
 		return len(m.text(views[k]))
 	}
-	next := r.next(last, size)
-	// The omitted line of a JSON cut can make it larger than a fuller cut that
-	// needs none, so the search goes from the full map down instead of stopping
-	// at the first cut that does not fit.
-	cutFor := func(budget int) int {
-		k := last
-		for k >= 0 && output.Tokens(size(budget, k, next, nil)) > budget {
-			k--
+	k, next := last, ""
+	if !r.opts.all {
+		next = r.next(last, size)
+		// The omitted line of a JSON cut can make it larger than a fuller cut
+		// that needs none, so the search goes from the full map down instead of
+		// stopping at the first cut that does not fit.
+		cutFor := func(budget int) int {
+			k := last
+			for k >= 0 && output.Tokens(size(budget, k, next, nil)) > budget {
+				k--
+			}
+			return k
 		}
-		return k
-	}
-	k := cutFor(r.opts.budget)
-	if k < 0 {
-		return nil, "", tooSmall("for this output", r.opts.budget, func(budget int) bool { return cutFor(budget) >= 0 })
+		if k = cutFor(r.opts.budget); k < 0 {
+			return nil, "", tooSmall("for this output", r.opts.budget, func(budget int) bool { return cutFor(budget) >= 0 })
+		}
 	}
 	if r.opts.json {
 		var refs []string

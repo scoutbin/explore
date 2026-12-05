@@ -81,7 +81,7 @@ func (a *app) similar(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	pg, err := pagingOf(c)
+	pg, err := pagingOf(c, defaultSimilarLimit)
 	if err != nil {
 		return err
 	}
@@ -240,7 +240,7 @@ type similarResult struct {
 // page prints the hits from --offset on.
 func (r similarRequest) page(set searchSet, hits []similarHit) *page {
 	avail := hits[min(r.paging.offset, len(hits)):]
-	shown := avail[:min(r.paging.limit, len(avail))]
+	shown := avail[:r.paging.take(len(avail))]
 	p := &page{
 		command: "similar", opts: r.opts, cov: set.cov, offset: r.paging.offset,
 		input:  output.Input{Query: r.query, Scope: r.paths, Flags: r.inputFlags()},
@@ -274,7 +274,7 @@ func (h similarHit) piece() piece {
 }
 
 func (r similarRequest) inputFlags() map[string]any {
-	m := r.opts.flags(map[string]any{"limit": r.paging.limit, "offset": r.paging.offset})
+	m := r.opts.flags(r.paging.flags())
 	if r.lang != "" {
 		m["lang"] = r.lang
 	}
@@ -290,8 +290,5 @@ func (r similarRequest) carry() []string {
 		args = append(args, "--lang", r.lang)
 	}
 	args = append(args, r.filters.carry()...)
-	if r.paging.limit != defaultSimilarLimit {
-		args = append(args, "--limit", strconv.Itoa(r.paging.limit))
-	}
-	return args
+	return append(args, r.paging.carry(defaultSimilarLimit)...)
 }

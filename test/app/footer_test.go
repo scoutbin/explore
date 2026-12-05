@@ -65,7 +65,7 @@ func manyFiles(n int) (files, []string) {
 	fs := files{}
 	var selectors []string
 	for i := range n {
-		name := fmt.Sprintf("h%02d.go", i)
+		name := fmt.Sprintf("d%02d/h.go", i)
 		fs[name] = fmt.Sprintf("package h\n\nfunc Handle%02d() {\n\tTarget()\n}\n\nfunc Target() {}\n", i)
 		selectors = append(selectors, name)
 	}
@@ -83,7 +83,7 @@ func TestStdoutDoesNotDependOnTheEchoedFlags(t *testing.T) {
 	}{
 		{"find", many, []string{"find", "handle", "--limit", "40"}},
 		{"refs", many, []string{"refs", "Target", "--limit", "40"}},
-		{"similar", many, []string{"similar", "h00.go#Handle00", "--limit", "40"}},
+		{"similar", many, []string{"similar", "d00/h.go#Handle00", "--limit", "40"}},
 		{"outline", many, []string{"outline", "."}},
 		{"map", mapFiles, []string{"map"}},
 		{"show", many, append([]string{"show"}, selectors...)},

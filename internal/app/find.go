@@ -75,7 +75,7 @@ func (a *app) find(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	pg, err := pagingOf(c)
+	pg, err := pagingOf(c, defaultFindLimit)
 	if err != nil {
 		return err
 	}
@@ -263,7 +263,7 @@ type findResult struct {
 // may be shown.
 func (r findRequest) page(s *session, set searchSet, found ranked) (*page, error) {
 	avail := found.results[min(r.paging.offset, len(found.results)):]
-	shown := avail[:min(r.paging.limit, len(avail))]
+	shown := avail[:r.paging.take(len(avail))]
 	p := &page{
 		command: "find", opts: r.opts, cov: set.cov, offset: r.paging.offset,
 		input:  output.Input{Query: r.query, Scope: r.paths, Flags: r.inputFlags()},
@@ -293,7 +293,7 @@ func (r findRequest) page(s *session, set searchSet, found ranked) (*page, error
 }
 
 func (r findRequest) inputFlags() map[string]any {
-	m := r.opts.flags(map[string]any{"limit": r.paging.limit, "offset": r.paging.offset})
+	m := r.opts.flags(r.paging.flags())
 	r.filters.flags(m)
 	if r.contentOnly {
 		m["text"] = true
@@ -323,10 +323,7 @@ func (r findRequest) carry() []string {
 	if r.contentOnly && r.around != defaultFindContext {
 		args = append(args, "--context", strconv.Itoa(r.around))
 	}
-	if r.paging.limit != defaultFindLimit {
-		args = append(args, "--limit", strconv.Itoa(r.paging.limit))
-	}
-	return args
+	return append(args, r.paging.carry(defaultFindLimit)...)
 }
 
 // lineRef is the ref of lines start to end of a file.
