@@ -192,7 +192,16 @@ func (a *app) emitOutline(o *outliner) error {
 	if err != nil {
 		return err
 	}
-	if _, err := a.env.Stdout.Write(out); err != nil {
+	if o.opts.json {
+		_, err = a.env.Stdout.Write(out)
+	} else {
+		footer := ""
+		if k < avail {
+			footer = output.OmittedLine(avail-k, o.next(k))
+		}
+		err = a.writeText(string(out), footer)
+	}
+	if err != nil {
 		return err
 	}
 	if k == 0 {
@@ -233,7 +242,7 @@ func (o *outliner) next(k int) string {
 	return output.Command(append(args, o.opts.carry(o.opts.budget)...)...)
 }
 
-// render writes the first k entries of the page with their footer. refs is how
+// render writes the first k entries of the page. refs is how
 // many refs of the omitted entries the JSON document lists.
 func (o *outliner) render(k, refs int) ([]byte, error) {
 	avail := o.entries[min(o.offset, len(o.entries)):]
@@ -241,9 +250,6 @@ func (o *outliner) render(k, refs int) ([]byte, error) {
 	if !o.opts.json {
 		var b strings.Builder
 		writeOutlineText(&b, page)
-		if len(rest) > 0 {
-			b.WriteString(output.OmittedLine(len(rest), o.next(k)))
-		}
 		return []byte(b.String()), nil
 	}
 	results, err := outlineResults(page)

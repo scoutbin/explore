@@ -130,8 +130,8 @@ func TestSimilarLine(t *testing.T) {
 	if !strings.HasPrefix(got.stdout, want) {
 		t.Fatalf("got %q, want it to start with %q", got.stdout, want)
 	}
-	if !strings.HasSuffix(got.stdout, "-- scanned 1 file\n") {
-		t.Fatalf("got %q", got.stdout)
+	if got.stderr != "-- scanned 1 file\n" {
+		t.Fatalf("got %q", got.stderr)
 	}
 }
 
@@ -196,7 +196,7 @@ func TestSimilarPagesWithinTheBudget(t *testing.T) {
 		}
 		withinBudget(t, got.stdout, 1000)
 		paged = append(paged, refsOf(got.stdout)...)
-		cmd := moreCommand(got.stdout)
+		cmd := moreCommand(got.stderr)
 		if cmd == "" {
 			break
 		}

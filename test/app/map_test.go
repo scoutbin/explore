@@ -257,7 +257,7 @@ func TestMapNextShowsTheFullMap(t *testing.T) {
 			if res.code != 0 {
 				t.Fatalf("exit %d: %s", res.code, res.stderr)
 			}
-			next := mapTextNext(res.stdout)
+			next := mapTextNext(res.stderr)
 			if slices.Contains(tc.args, "--json") {
 				d := parse(t, res.stdout)
 				if d.Omitted == nil {
@@ -273,7 +273,7 @@ func TestMapNextShowsTheFullMap(t *testing.T) {
 				t.Fatalf("next is not a map: %q", next)
 			}
 			full := exec(args...)
-			if full.code != 0 || strings.Contains(full.stdout, " more: ") || strings.Contains(full.stdout, `"omitted"`) {
+			if full.code != 0 || strings.Contains(full.stderr, " more: ") || strings.Contains(full.stdout, `"omitted"`) {
 				t.Fatalf("next %q did not print the full map (exit %d):\n%s", next, full.code, full.stdout)
 			}
 			withinBudget(t, full.stdout, mapBudgetOf(t, args))

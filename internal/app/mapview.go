@@ -160,9 +160,8 @@ func (m *mapModel) summary(languages []mapLanguage, more int) string {
 	return b.String() + "\n"
 }
 
-// text renders the cut v of the map. omitted counts the items it leaves out
-// and next is the command that shows them.
-func (m *mapModel) text(v mapResult, omitted int, next string, cov output.Coverage) string {
+// text renders the cut v of the map.
+func (m *mapModel) text(v mapResult) string {
 	var b strings.Builder
 	b.WriteString(m.summary(v.Languages, v.MoreLanguages))
 	section := func(name string, lines []string, more int, noun string) {
@@ -216,11 +215,16 @@ func (m *mapModel) text(v mapResult, omitted int, next string, cov output.Covera
 		top[i] = text.Escape(t.Path) + marker + symbolList(" ", t.Symbols)
 	}
 	section("top files", top, len(m.top)-len(v.TopFiles), "files")
-	if omitted > 0 {
-		b.WriteString(output.OmittedLine(omitted, next))
-	}
-	b.WriteString(output.CoverageLine(cov))
 	return b.String()
+}
+
+// mapFooter is the text that follows the map on stderr: the omitted line when
+// the cut leaves items out, and the coverage.
+func mapFooter(omitted int, next string, cov output.Coverage) string {
+	if omitted > 0 {
+		return output.OmittedLine(omitted, next) + output.CoverageLine(cov)
+	}
+	return output.CoverageLine(cov)
 }
 
 func escaped(s []string) []string {
@@ -281,7 +285,7 @@ func (m *mapModel) omittedRefs(v mapResult) []string {
 // render returns the fullest cut of the map that fits the budget. A budget
 // that cannot hold the summary is a usage error, so that the budget is never
 // exceeded.
-func (r mapRequest) render(m *mapModel, cov output.Coverage) ([]byte, error) {
+func (r mapRequest) render(m *mapModel, cov output.Coverage) (out []byte, footer string, err error) {
 	cuts := m.cuts()
 	last := len(cuts) - 1
 	views := make([]mapResult, len(cuts))
@@ -294,7 +298,7 @@ func (r mapRequest) render(m *mapModel, cov output.Coverage) ([]byte, error) {
 		for i, v := range views {
 			raw, err := output.Raw(v)
 			if err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			raws[i] = raw
 		}
@@ -311,12 +315,12 @@ func (r mapRequest) render(m *mapModel, cov output.Coverage) ([]byte, error) {
 			n, _ := doc(limit, k, next, refs).Overhead()
 			return n + len(raws[k])
 		}
-		return len(m.text(views[k], total-views[k].items(), next, cov))
+		return len(m.text(views[k]))
 	}
 	next := r.next(last, size)
-	// The footer of a cut can make it larger than a fuller cut that needs none,
-	// so the search goes from the full map down instead of stopping at the
-	// first cut that does not fit.
+	// The omitted line of a JSON cut can make it larger than a fuller cut that
+	// needs none, so the search goes from the full map down instead of stopping
+	// at the first cut that does not fit.
 	cutFor := func(budget int) int {
 		k := last
 		for k >= 0 && output.Tokens(size(budget, k, next, nil)) > budget {
@@ -326,9 +330,8 @@ func (r mapRequest) render(m *mapModel, cov output.Coverage) ([]byte, error) {
 	}
 	k := cutFor(r.opts.budget)
 	if k < 0 {
-		return nil, tooSmall("for this output", r.opts.budget, func(budget int) bool { return cutFor(budget) >= 0 })
+		return nil, "", tooSmall("for this output", r.opts.budget, func(budget int) bool { return cutFor(budget) >= 0 })
 	}
-	var out []byte
 	if r.opts.json {
 		var refs []string
 		if k < last {
@@ -336,14 +339,10 @@ func (r mapRequest) render(m *mapModel, cov output.Coverage) ([]byte, error) {
 		}
 		d := doc(r.opts.budget, k, next, refs)
 		d.Results = []json.RawMessage{raws[k]}
-		var err error
-		if out, err = d.Marshal(); err != nil {
-			return nil, err
-		}
-	} else {
-		out = []byte(m.text(views[k], total-views[k].items(), next, cov))
+		out, err = d.Marshal()
+		return out, "", err
 	}
-	return out, nil
+	return []byte(m.text(views[k])), mapFooter(total-views[k].items(), next, cov), nil
 }
 
 // next is the command that prints the full map, which is the budget the full

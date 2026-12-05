@@ -60,9 +60,10 @@ func (a *app) mapCommand(c *cli.Context) error {
 		return err
 	}
 	key, memo := s.cache.MemoKey(req.memoInput(set.cov), set.files)
-	if out, ok := s.cache.GetMemo(key); memo && ok {
-		_, err := a.env.Stdout.Write(out)
-		return err
+	if stored, ok := s.cache.GetMemo(key); memo && ok {
+		if body, footer, ok := unpackMemo(stored); ok {
+			return a.writeText(body, footer)
+		}
 	}
 	ctx := context.Background()
 	eng := engine.New(ctx, s.compiled)
@@ -71,20 +72,35 @@ func (a *app) mapCommand(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
-	out, err := req.render(m, set.cov)
+	out, footer, err := req.render(m, set.cov)
 	if err != nil {
 		return err
 	}
-	if _, err := a.env.Stdout.Write(out); err != nil {
+	if err := a.writeText(string(out), footer); err != nil {
 		return err
 	}
 	if m.files == 0 {
 		return &cli.ExitError{Code: 1}
 	}
 	if memo && set.cov.Skipped.Parse == 0 {
-		s.cache.PutMemo(key, out)
+		s.cache.PutMemo(key, packMemo(string(out), footer))
 	}
 	return nil
+}
+
+// packMemo stores a rendered call as the length of the footer, a newline, the
+// footer and the body.
+func packMemo(body, footer string) []byte {
+	return []byte(strconv.Itoa(len(footer)) + "\n" + footer + body)
+}
+
+func unpackMemo(stored []byte) (body, footer string, ok bool) {
+	head, rest, found := strings.Cut(string(stored), "\n")
+	n, err := strconv.Atoi(head)
+	if !found || err != nil || n < 0 || n > len(rest) {
+		return "", "", false
+	}
+	return rest[n:], rest[:n], true
 }
 
 // memoInput is everything about the call, apart from the files, that the

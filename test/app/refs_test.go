@@ -54,8 +54,8 @@ func TestRefsText(t *testing.T) {
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := run(t, dir, tc.args...)
-			if got.code != 0 || got.stdout != tc.want {
-				t.Fatalf("code %d\ngot  %q\nwant %q", got.code, got.stdout, tc.want)
+			if got.code != 0 || got.combined() != tc.want {
+				t.Fatalf("code %d\ngot  %q\nwant %q", got.code, got.combined(), tc.want)
 			}
 		})
 	}
@@ -118,7 +118,7 @@ func TestRefsFollowingNextYieldsEveryResultOnce(t *testing.T) {
 						}
 						withinBudget(t, r.stdout, budget)
 						got = append(got, collect(r.stdout)...)
-						next := omittedNext(r.stdout)
+						next := omittedNext(r.stderr)
 						if tc.asJSON {
 							validate(t, s, r.stdout)
 							doc := parse(t, r.stdout)
@@ -317,8 +317,8 @@ func TestRefsExitCodes(t *testing.T) {
 		if got.code != tc.want {
 			t.Errorf("%v: code %d, want %d\n%+v", tc.args, got.code, tc.want, got)
 		}
-		if tc.want == 1 && !strings.Contains(got.stdout, "scanned") {
-			t.Errorf("%v: no coverage with nothing found:\n%s", tc.args, got.stdout)
+		if tc.want == 1 && !strings.Contains(got.combined(), "scanned") {
+			t.Errorf("%v: no coverage with nothing found:\n%s", tc.args, got.combined())
 		}
 	}
 }

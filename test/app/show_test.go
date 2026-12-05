@@ -271,7 +271,7 @@ func TestShowFollowingNextYieldsEveryResultOnce(t *testing.T) {
 						}
 					} else {
 						got = append(got, textRefs(r.stdout)...)
-						next = textNext(r.stdout)
+						next = textNext(r.stderr)
 					}
 					if next == "" {
 						break

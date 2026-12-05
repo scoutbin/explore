@@ -73,7 +73,7 @@ type shown struct {
 }
 
 func (a *app) emitShow(v *view, blocks []*block) error {
-	out, done, tooSmallFor, err := v.compose(blocks)
+	out, footer, done, tooSmallFor, err := v.compose(blocks)
 	if err != nil {
 		return err
 	}
@@ -85,11 +85,16 @@ func (a *app) emitShow(v *view, blocks []*block) error {
 		return tooSmall(what, v.opts.budget, func(budget int) bool {
 			w := *v
 			w.opts.budget = budget
-			out, _, _, _ := w.compose(blocks)
+			out, _, _, _, _ := w.compose(blocks)
 			return out != nil
 		})
 	}
-	if _, err := a.env.Stdout.Write(out); err != nil {
+	if v.opts.json {
+		_, err = a.env.Stdout.Write(out)
+	} else {
+		err = a.writeText(string(out), footer)
+	}
+	if err != nil {
 		return err
 	}
 	if done == 0 {
@@ -99,9 +104,10 @@ func (a *app) emitShow(v *view, blocks []*block) error {
 }
 
 // compose is the output that shows as much of blocks as the budget holds, and
-// how many blocks it shows. out is nil when the budget cannot hold the first
+// how many blocks it shows. In text the footer that names the blocks left out
+// is returned apart from out, which holds the blocks only. out is nil when the budget cannot hold the first
 // block, whose selector is then returned, or the output around it.
-func (v *view) compose(blocks []*block) (out []byte, shownCount int, short string, err error) {
+func (v *view) compose(blocks []*block) (out []byte, footer string, shownCount int, short string, err error) {
 	preps := make([]*prepared, len(blocks))
 	for i, b := range blocks {
 		preps[i] = v.prepare(b)
@@ -119,7 +125,7 @@ func (v *view) compose(blocks []*block) (out []byte, shownCount int, short strin
 		segs, size, ok := v.layout(p, limit-v.overhead(rest)-used-sep)
 		if !ok {
 			if i == 0 {
-				return nil, 0, p.sel.raw, nil
+				return nil, "", 0, p.sel.raw, nil
 			}
 			omitted = preps[i:]
 			break
@@ -132,7 +138,7 @@ func (v *view) compose(blocks []*block) (out []byte, shownCount int, short strin
 		for refs < len(omitted) {
 			out, err := v.render(done, omitted, refs+1)
 			if err != nil {
-				return nil, 0, "", err
+				return nil, "", 0, "", err
 			}
 			if output.Tokens(len(out)) > v.opts.budget {
 				break
@@ -142,9 +148,12 @@ func (v *view) compose(blocks []*block) (out []byte, shownCount int, short strin
 	}
 	out, err = v.render(done, omitted, refs)
 	if err != nil || output.Tokens(len(out)) > v.opts.budget {
-		return nil, 0, "", err
+		return nil, "", 0, "", err
 	}
-	return out, len(done), "", nil
+	if !v.opts.json && len(omitted) > 0 {
+		footer = output.OmittedLine(len(omitted), v.next(omitted))
+	}
+	return out, footer, len(done), "", nil
 }
 
 // next is the command that shows what a call left out.
@@ -175,10 +184,7 @@ func (v *view) doc(omitted []*prepared, refs int) output.Doc {
 // out.
 func (v *view) overhead(omitted []*prepared) int {
 	if !v.opts.json {
-		if len(omitted) == 0 {
-			return 0
-		}
-		return len(output.OmittedLine(len(omitted), v.next(omitted)))
+		return 0
 	}
 	n, _ := v.doc(omitted, 0).Overhead()
 	return n
@@ -189,9 +195,6 @@ func (v *view) render(done []shown, omitted []*prepared, refs int) ([]byte, erro
 		var b strings.Builder
 		for _, d := range done {
 			b.WriteString(v.textPiece(d.p, d.segs))
-		}
-		if len(omitted) > 0 {
-			b.WriteString(output.OmittedLine(len(omitted), v.next(omitted)))
 		}
 		return []byte(b.String()), nil
 	}

@@ -323,8 +323,10 @@ func TestCacheClearWhileCallsRun(t *testing.T) {
 				for j, a := range args {
 					// A call may warn that it lost the cache, and must not change.
 					got := runCached(t, dir, cacheDir, testBuild, a...)
-					if got.stderr != "" && !strings.HasPrefix(got.stderr, "warning: ") {
-						t.Errorf("caller %d, %v: unexpected stderr %q", i, a, got.stderr)
+					for line := range strings.Lines(got.stderr) {
+						if !strings.HasPrefix(line, "warning: ") && !strings.HasPrefix(line, "-- ") {
+							t.Errorf("caller %d, %v: unexpected stderr %q", i, a, line)
+						}
 					}
 					got.stderr = want[j].stderr
 					if got != want[j] {

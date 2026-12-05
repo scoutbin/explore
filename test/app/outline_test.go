@@ -371,7 +371,7 @@ func TestOutlineFollowingNextYieldsEveryEntryOnce(t *testing.T) {
 							next = doc.Omitted.Next
 						}
 					} else {
-						next = textNext(r.stdout)
+						next = textNext(r.stderr)
 					}
 					if next == "" {
 						break

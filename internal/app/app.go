@@ -4,6 +4,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -189,6 +190,16 @@ func OnUsageError(env spine.Env) func(*cli.UsageError, bool) {
 	return func(err *cli.UsageError, json bool) {
 		a.report(&failure{code: output.CodeUsage, msg: err.Msg}, json)
 	}
+}
+
+// writeText writes the results of a text call to stdout and then its footer to
+// stderr, so that a program reading stdout gets results only.
+func (a *app) writeText(body, footer string) error {
+	if _, err := io.WriteString(a.env.Stdout, body); err != nil {
+		return err
+	}
+	io.WriteString(a.env.Stderr, footer)
+	return nil
 }
 
 // note writes an advisory line to stderr.

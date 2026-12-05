@@ -108,8 +108,8 @@ func TestFindFilesLists(t *testing.T) {
 	got := run(t, dir, "find", "--files", "route", "--exclude", "route/*", "--exclude", "*_test.go")
 	want := fmt.Sprintf("broken_route.go go %d B\ninternal/app/route.go go %d B\ndocs/routes.md [text] %d B\n-- scanned ",
 		len(brokenRouteGo), len(pathFiles["internal/app/route.go"]), len(pathFiles["docs/routes.md"]))
-	if got.code != 0 || !strings.HasPrefix(got.stdout, want) {
-		t.Fatalf("code %d, got\n%s\nwant prefix\n%s", got.code, got.stdout, want)
+	if got.code != 0 || !strings.HasPrefix(got.combined(), want) {
+		t.Fatalf("code %d, got\n%s\nwant prefix\n%s", got.code, got.combined(), want)
 	}
 
 	js := run(t, dir, "find", "--files", "--json", "--lang", "text", "route")
@@ -125,8 +125,8 @@ func TestFindFilesParsesNothing(t *testing.T) {
 	if strings.Contains(got.stdout, "[partial]") || strings.Contains(got.stdout, "parse") {
 		t.Fatalf("a file was parsed:\n%s", got.stdout)
 	}
-	if !strings.Contains(got.stdout, "-- scanned 10 files\n") {
-		t.Fatalf("coverage:\n%s", got.stdout)
+	if !strings.Contains(got.stderr, "-- scanned 10 files\n") {
+		t.Fatalf("coverage:\n%s", got.stderr)
 	}
 }
 
@@ -218,7 +218,7 @@ func TestFindFilesFollowingNextYieldsEveryFileOnce(t *testing.T) {
 					t.Fatalf("page %d: %+v", page, r)
 				}
 				got = append(got, collect(r.stdout)...)
-				next := omittedNext(r.stdout)
+				next := omittedNext(r.stderr)
 				if asJSON {
 					validate(t, s, r.stdout)
 					next = ""

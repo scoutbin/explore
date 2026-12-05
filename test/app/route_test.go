@@ -100,13 +100,13 @@ func TestRoutePrintsTheExplicitCommandToContinue(t *testing.T) {
 	}{
 		{[]string{"--limit", "1", "Store"}, routeFiles(), "find"},
 		{[]string{"--limit", "1", "a.go#Store.Open"}, routeFiles(), "refs"},
-		{[]string{"--budget", "100", "."}, routeFiles(), "outline"},
+		{[]string{"--budget", "100", "--depth", "3", "."}, routeFiles(), "outline"},
 		{[]string{"--budget", "250"}, mapFiles, "map"},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.command, func(t *testing.T) {
 			got := run(t, fixture(t, tc.files), tc.args...)
-			next := mapTextNext(got.stdout)
+			next := mapTextNext(got.stderr)
 			if next == "" {
 				t.Fatalf("no continuation footer:\n%s", got.stdout)
 			}

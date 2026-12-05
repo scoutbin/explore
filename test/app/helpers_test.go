@@ -23,6 +23,9 @@ type result struct {
 	stderr string
 }
 
+// combined is stdout followed by stderr, which holds the footer of a text call.
+func (r result) combined() string { return r.stdout + r.stderr }
+
 // run calls explore with args from the directory dir, as a user would.
 func run(t testing.TB, dir string, args ...string) result {
 	t.Helper()

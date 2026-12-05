@@ -68,25 +68,25 @@ func (a *app) emit(p *page) error {
 			return ok
 		})
 	}
-	coverage := output.CoverageLine(p.cov)
-	var out []byte
+	var err error
 	if p.opts.json {
-		var err error
+		var out []byte
 		if out, err = p.document(k, total, body(k)); err != nil {
 			return err
 		}
+		_, err = a.env.Stdout.Write(out)
 	} else {
 		var b strings.Builder
 		for _, pc := range p.pieces[:k] {
 			b.WriteString(pc.text)
 		}
+		footer := output.CoverageLine(p.cov)
 		if k < total {
-			b.WriteString(output.OmittedLine(total-k, p.resume.at(p.offset+k)))
+			footer = output.OmittedLine(total-k, p.resume.at(p.offset+k)) + footer
 		}
-		b.WriteString(coverage)
-		out = []byte(b.String())
+		err = a.writeText(b.String(), footer)
 	}
-	if _, err := a.env.Stdout.Write(out); err != nil {
+	if err != nil {
 		return err
 	}
 	if k == 0 {
@@ -111,16 +111,11 @@ func (p *page) fit(total int) (k int, ok bool, body func(k int) int) {
 		}
 		return sizes[k]
 	}
-	coverage := output.CoverageLine(p.cov)
 	cost := func(k int) int {
 		if p.opts.json {
 			return p.overhead(k, total, nil) + body(k)
 		}
-		n := body(k) + len(coverage)
-		if k < total {
-			n += len(output.OmittedLine(total-k, p.resume.at(p.offset+k)))
-		}
-		return n
+		return body(k)
 	}
 	k, ok = output.Fit(len(p.pieces), p.opts.budget, cost)
 	return k, ok && (len(p.pieces) == 0 || k > 0), body

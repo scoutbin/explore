@@ -34,7 +34,7 @@ Positioning: lead with "fewer tokens, same answer". explore is a precise, budget
 - **Grammar:** a tree-sitter parser for one language, compiled to WebAssembly, with a symbol query that says which syntax nodes are definitions and references (section 6).
 - **Plugin:** a grammar and query, or a query alone, that a user installs to add or extend a language (section 7).
 - **Excerpt:** a contiguous range of lines from one file, always with its ref. explore cuts excerpts at symbol boundaries where it can.
-- **Budget:** a cap on output size in tokens (`--budget`). explore fills the budget in rank order and reports what it left out. It never silently truncates and never exceeds the budget: everything written to stdout counts, including footers and the JSON envelope, whose space is reserved before results are added. Results are added in rank order and filling stops at the first result that does not fit, so what is left out is always a contiguous tail that `next` continues. The minimum budget is 100; a lower value is a usage error. A budget that cannot hold the first result, or the footers and envelope around it, is a usage error too, and its message names the smallest budget at which the same call succeeds. Tokens are estimated as the UTF-8 bytes written to stdout divided by 4, rounded up, in both text and JSON output. The estimate is deterministic and does not match any one model's tokenizer.
+- **Budget:** a cap on output size in tokens (`--budget`). explore fills the budget in rank order and reports what it left out. It never silently truncates and never exceeds the budget: everything written to stdout counts, including the JSON envelope, whose space is reserved before results are added. In text output the footers are on stderr and do not count, so the results that fit never depend on the flags a footer echoes, such as `--root` or `--no-cache`. Results are added in rank order and filling stops at the first result that does not fit, so what is left out is always a contiguous tail that `next` continues. The minimum budget is 100; a lower value is a usage error. A budget that cannot hold the first result, or the envelope around it, is a usage error too, and its message names the smallest budget at which the same call succeeds. Tokens are estimated as the UTF-8 bytes written to stdout divided by 4, rounded up, in both text and JSON output. The estimate is deterministic and does not match any one model's tokenizer.
 - **Rank:** the order of results. It is computed only from the file set and the query, so the same input gives the same output.
 - **Reference (`ref`):** `path:line` or `path:start-end`, relative to the root, always with `/` separators. Every result carries one, and every ref explore prints can be passed back to `show` unchanged. In `outline` text output a symbol line gives only its line range, and its ref is the file header above it joined with that range.
 
@@ -188,8 +188,8 @@ This matches `grep`, so scripts and agents can branch on "found" without parsing
 
 - Text output is the default and is written for a model to read: compact, refs first, no decoration, no color when stdout is not a terminal.
 - `--json` is the stable contract for programs (section 5).
-- `map`, `find`, `refs` and `similar` end with a coverage line: files scanned, files skipped and why, and whether explicit-only paths exist that were not searched. An agent can then trust "nothing found", or knows where to look next. Hidden files are not counted.
-- When output is cut, a footer line gives the exact command that continues (`next` in JSON):
+- `map`, `find`, `refs` and `similar` end with a coverage line on stderr: files scanned, files skipped and why, and whether explicit-only paths exist that were not searched. An agent can then trust "nothing found", or knows where to look next. Hidden files are not counted.
+- When output is cut, a footer line on stderr gives the exact command that continues (`next` in JSON):
   - `find`, `refs`, `similar` and `outline`: the same command with `--offset` set to the first result left out.
   - `show`: the same command with only the selectors left out. Folded ranges inside an excerpt have their own command on the fold line.
   - `map`: the same command with the `--budget` the full map needs.
@@ -206,11 +206,11 @@ Text output is for reading. Its layout may change in a minor release. Programs u
 - Every result starts with its ref, except `outline` symbol lines (section 2).
 - A marker in square brackets follows the ref only when it adds information: `[partial]`, `[text]`, `[fuzzy]` (typo or prefix match), `[token]` (a `refs` match by identifier token, not by reference capture) and `[plugin:<name>]`. Exact matches in parsed files have no marker.
 - Symbols are shown as `<kind> <Container.Name><signature>`, the same for every language. One space comes before the signature when the source has whitespace between the name and the signature, and none otherwise, so `syms  []T` shows as `syms []T` and `Map[T any](x T)` stays as it is. The JSON `signature` has no leading space.
-- Excerpt lines start with the line number and a tab. Lines that start with `-- ` are explore's own: fold markers and footers. The two can never be confused, because content lines always start with a digit.
-- Footers come last, in this order: the omitted line (`-- 12 more: <command>`), then the coverage line.
+- Excerpt lines start with the line number and a tab. Lines that start with `-- ` are explore's own. On stdout they are markers inside the content, such as fold markers, and never confused with it, because content lines always start with a digit.
+- Stdout holds results only, so a program that pipes it through `grep`, `sort`, `tail` or `wc` sees nothing else. The footers are written to stderr after stdout is complete, in this order: the omitted line (`-- 12 more: <command>`), then the coverage line. A progress line on a terminal is cleared before they print. `--json` is one document on stdout and has no footers.
 - Control characters and escape sequences in content and paths are escaped.
 
-`find`:
+`find`, with the footers that go to stderr after the results:
 
 ```text
 internal/auth/session.go:42 method Store.NewSession(user User) (*Session, error)
@@ -288,7 +288,7 @@ internal/api/session.go:12-20 method Store.load(id string) (*Session, error)  86
 1. The bodies of symbols that lie wholly inside the excerpt and below its top symbol (methods in a class, functions in a module) are folded, largest first. Each keeps its signature lines and its closing line.
 2. If it still does not fit, explore keeps the head, as many following lines as fit, and the last line, and folds the rest.
 
-The head of a symbol is its signature lines: from its first line to the line where its `@body` capture starts (section 6). The head of any other excerpt, such as a line range or a text file, is its first line. Excerpts with no symbols inside skip step 1. Each fold is one marker line with the exact command that shows the folded range. A selector that does not fit at all, not even its header line, is listed in the omitted footer.
+The head of a symbol is its signature lines: from its first line to the line where its `@body` capture starts (section 6). The head of any other excerpt, such as a line range or a text file, is its first line. Excerpts with no symbols inside skip step 1. Each fold is one marker line with the exact command that shows the folded range. A selector that does not fit at all, not even its header line, is listed in the omitted footer on stderr.
 
 ### JSON output
 
@@ -682,7 +682,7 @@ Output:
 - Running each command twice on an unchanged root gives byte-identical output, with and without the cache, when no file hits a parse limit.
 - A second `map` on an unchanged root gives output and exit code identical to the first and to `--no-cache`, without parsing a file. After a file is edited, added or removed, or after a flag changes, `map` gives output identical to `--no-cache`. A corrupt stored map is a miss.
 - Editing a file without changing its size, within the same second as the previous call, changes the next call's output.
-- With `--budget N` for any N of at least 100, stdout is no more than N estimated tokens in text and JSON, and the omitted footer and `omitted` block list everything that was cut. Following `next` until no footer is left yields every result exactly once. `--budget 99` is a usage error. A call that fails because its budget is too small exits 2 with the smallest budget that fits, and rerunning it with that budget succeeds while one token less fails.
+- With `--budget N` for any N of at least 100, stdout is no more than N estimated tokens in text and JSON, and the omitted footer (on stderr in text) and `omitted` block list everything that was cut. Following `next` until no footer is left yields every result exactly once. `--budget 99` is a usage error. A call that fails because its budget is too small exits 2 with the smallest budget that fits, and rerunning it with that budget succeeds while one token less fails.
 - Every result carries a ref that `show` accepts unchanged and that resolves to the shown lines. For `outline`, the file header joined with a line range is such a ref. Every fold marker's command shows exactly the folded range.
 - `--json` output validates against the published schema for every command, including the error document on exit 2.
 - Exit codes follow section 4 for found, not found and error cases, for every command including `plugin test`.

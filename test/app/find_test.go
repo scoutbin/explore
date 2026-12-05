@@ -185,8 +185,8 @@ func TestFindText(t *testing.T) {
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := run(t, dir, append(tc.args, "--no-cache")...)
-			if got.code != 0 || got.stdout != tc.want+coverageNote {
-				t.Fatalf("code %d, got\n%s\nwant\n%s", got.code, got.stdout, tc.want+coverageNote)
+			if got.code != 0 || got.combined() != tc.want+coverageNote {
+				t.Fatalf("code %d, got\n%s\nwant\n%s", got.code, got.combined(), tc.want+coverageNote)
 			}
 		})
 	}
@@ -319,15 +319,15 @@ func TestFindPagingAndContinuation(t *testing.T) {
 				if next := parse(t, got.stdout).Omitted.Next; next != tc.want {
 					t.Fatalf("next %q, want %q", next, tc.want)
 				}
-			case !strings.HasPrefix(got.stdout, tc.want) || !strings.Contains(got.stdout[len(tc.want):], "-- scanned"):
-				t.Fatalf("got\n%s\nwant prefix\n%s", got.stdout, tc.want)
+			case !strings.HasPrefix(got.combined(), tc.want) || !strings.Contains(got.stderr, "-- scanned"):
+				t.Fatalf("got\n%s\nwant prefix\n%s", got.combined(), tc.want)
 			}
 		})
 	}
 
 	t.Run("a dash-led query is quoted for the next call", func(t *testing.T) {
 		got := run(t, dir, "find", "--limit", "1", "--", "-zzz store")
-		next := omittedNext(got.stdout)
+		next := omittedNext(got.stderr)
 		if got.code != 0 || next != "explore find --limit 1 --offset 1 -- '-zzz store'" {
 			t.Fatalf("code %d, next %q\n%s", got.code, next, got.stdout)
 		}
@@ -387,7 +387,7 @@ func TestFindFollowingNextYieldsEveryResultOnce(t *testing.T) {
 						}
 						withinBudget(t, r.stdout, budget)
 						got = append(got, collect(r.stdout)...)
-						next := omittedNext(r.stdout)
+						next := omittedNext(r.stderr)
 						if tc.asJSON {
 							validate(t, s, r.stdout)
 							doc := parse(t, r.stdout)
@@ -600,7 +600,7 @@ func TestFindCoverage(t *testing.T) {
 	}))
 	s := schema(t)
 	got := run(t, dir, "find", "sessions")
-	if want := "-- scanned 8 files; skipped 2 (1 size, 1 encoding)\n"; !strings.HasSuffix(got.stdout, want) || strings.Contains(got.stdout, "big.txt") || strings.Contains(got.stdout, "latin.txt") {
+	if want := "-- scanned 8 files; skipped 2 (1 size, 1 encoding)\n"; got.stderr != want || strings.Contains(got.stdout, "big.txt") || strings.Contains(got.stdout, "latin.txt") {
 		t.Fatalf("got\n%s", got.stdout)
 	}
 	got = run(t, dir, "find", "sessions", "--lang", "go", "--json")
@@ -682,8 +682,8 @@ func TestFindExitCodes(t *testing.T) {
 		if got.code != tc.want {
 			t.Errorf("%v: code %d, want %d\n%+v", tc.args, got.code, tc.want, got)
 		}
-		if tc.want == 1 && !strings.Contains(got.stdout, "scanned") {
-			t.Errorf("%v: no coverage with nothing found:\n%s", tc.args, got.stdout)
+		if tc.want == 1 && !strings.Contains(got.combined(), "scanned") {
+			t.Errorf("%v: no coverage with nothing found:\n%s", tc.args, got.combined())
 		}
 	}
 }

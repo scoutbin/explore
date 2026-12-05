@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,7 +41,7 @@ func TestProgressIsNotWrittenToAPipe(t *testing.T) {
 	if _, err := stderr.ReadFrom(r); err != nil {
 		t.Fatal(err)
 	}
-	if stderr.Len() != 0 {
-		t.Errorf("stderr got %q", stderr.String())
+	if strings.Contains(stderr.String(), "\r") || strings.Contains(stderr.String(), "explore:") {
+		t.Errorf("stderr got a progress line: %q", stderr.String())
 	}
 }
