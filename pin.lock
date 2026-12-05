@@ -1,7 +1,11 @@
-pin-lock 1 observed=network,process,file
-(unattributed) - start ./bin/explore by dash
+pin-lock 2 observed=network,process,file
+(unattributed) - start ./bin/explore:find by dash
+(unattributed) - start ./bin/explore:map by dash
+(unattributed) - start ./bin/explore:outline by dash
+(unattributed) - start ./bin/explore:refs by dash
 ! (unattributed) - read ./.github/workflows by dash>./bin/explore
 ! (unattributed) - read ./.github/workflows/ci.yml by dash>./bin/explore
 ! (unattributed) - read ./.github/workflows/release.yml by dash>./bin/explore
 (unattributed) - write ~/.cache/explore/** by dash>./bin/explore # parse and grammar cache
 (unattributed) - move ~/.cache/explore/** ~/.cache/explore/** by dash>./bin/explore # parse and grammar cache
+(unattributed) - delete ~/.cache/explore/** by dash>./bin/explore # parse and grammar cache
