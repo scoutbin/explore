@@ -79,6 +79,10 @@ The action installs the explore binary. It does not run explore.
 
 Outputs: `version` (the installed tag) and `path` (the absolute path of the executable).
 
+## Behaviour
+
+[pin.lock](pin.lock) records what a typical explore run does on Linux, and CI enforces it with [pin](https://github.com/scoutbin/pin) on every change. explore makes no network connections and starts no programs. It writes only to its cache in `~/.cache/explore` (the user cache directory). It reads the repository it maps, so pin lists its reads of CI workflow files, which it marks as sensitive with `!`. The run is [scripts/pin-run.sh](scripts/pin-run.sh).
+
 ## Feedback
 
 Report bugs and request features in [GitHub Issues](https://github.com/scoutbin/explore/issues). Pull requests are not accepted. See [CONTRIBUTING.md](https://github.com/scoutbin/.github/blob/main/CONTRIBUTING.md) for what to include in a report, and [SECURITY.md](https://github.com/scoutbin/.github/blob/main/SECURITY.md) for reporting vulnerabilities.
