@@ -71,7 +71,7 @@ func (r Root) Resolve(p string) (string, error) {
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(r.Dir, p)
 	}
-	real, err := evalExisting(filepath.Clean(p))
+	real, err := evalExisting(r.Canonical(p))
 	if err != nil {
 		return "", err
 	}
@@ -94,6 +94,7 @@ func realDir(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	real = canonical(real, "")
 	fi, err := os.Stat(real)
 	if err != nil {
 		return "", err

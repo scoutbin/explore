@@ -51,7 +51,7 @@ When `.git` is a file, explore follows its `gitdir:` line (and `commondir` for w
 ### Path input
 
 - Scope paths and selector paths are relative to the root, not to the current directory, so refs round-trip. Absolute paths are accepted when they resolve inside the root.
-- Every path is resolved with symlinks evaluated and must stay inside the root. A path outside the root is a usage error (exit 2).
+- Every path is resolved to its on-disk spelling, whatever case it was typed in, and with symlinks evaluated, and must stay inside the root. A path outside the root is a usage error (exit 2).
 
 ### File set
 

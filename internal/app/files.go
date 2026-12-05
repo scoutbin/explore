@@ -119,7 +119,8 @@ func (s *session) extract(ctx context.Context, eng *engine.Engine, l lang.Langua
 // missing path whatever the OS reports, because some file systems reject such
 // a name with an error other than not-exist, and a selector is such a name.
 func (s *session) locate(arg string) (string, fs.FileInfo, error) {
-	lexical, err := s.lexical(arg)
+	canon := s.root.Canonical(arg)
+	lexical, err := s.lexical(canon)
 	if err != nil {
 		return "", nil, s.pathError(arg, false, err)
 	}
@@ -127,7 +128,7 @@ func (s *session) locate(arg string) (string, fs.FileInfo, error) {
 		return "", nil, orNoPath(arg, err)
 	}
 	colon := strings.Contains(lexical, ":")
-	target, err := s.root.Resolve(arg)
+	target, err := s.root.Resolve(canon)
 	if err != nil {
 		return "", nil, s.pathError(arg, colon, err)
 	}
