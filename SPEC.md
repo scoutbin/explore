@@ -303,7 +303,7 @@ The head of a symbol is its signature lines: from its first line to the line whe
 | `results`  | array  | Command-specific results, below                                                                                                                                                                          |
 | `omitted`  | object | `count`, `refs` of what was cut and `next`, the command that continues. Absent if nothing was cut                                                                                                        |
 | `coverage` | object | `scanned`, `skipped` (counts per reason: `size`, `long-lines`, `encoding`, `parse`), `notSearched` (`ignored`, `dependency`, `nested-repo`) and `truncated` (true when the walk stopped at the file cap) |
-| `budget`   | object | `limit` and `used`, in estimated tokens. `used` is what counts against the limit, so it leaves out `input` and `next`. `limit` is 0 for a call with `--all`                                                                                                                            |
+| `budget`   | object | `limit` and `used`, in estimated tokens. `used` is what counts against the limit, so it leaves out `input` and `next`. `limit` is 0 for a call with `--all`                                              |
 
 Result fields:
 
