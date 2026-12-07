@@ -198,8 +198,8 @@ func (c *Cache) CompiledDir() (string, error) {
 	}
 	c.mu.Lock()
 	c.codeDir = dir
-	if info, err := os.Stat(dir); err == nil {
-		c.codeMod = info.ModTime()
+	if mod, err := dirModTime(dir); err == nil {
+		c.codeMod = mod
 	}
 	c.mu.Unlock()
 	return dir, nil
@@ -340,8 +340,24 @@ func (c *Cache) Close() {
 // call got it, which wazero does when it stores a module. Their size is not
 // known to the call, so it ends in a walk.
 func (c *Cache) compiledCode() bool {
-	info, err := os.Stat(c.codeDir)
-	return err != nil || !info.ModTime().Equal(c.codeMod)
+	mod, err := dirModTime(c.codeDir)
+	return err != nil || !mod.Equal(c.codeMod)
+}
+
+// dirModTime reads the modification time of dir through a handle. On Windows a
+// stat by path can return the time the parent directory cached, which lags
+// behind the changes made inside dir.
+func dirModTime(dir string) (time.Time, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return time.Time{}, err
+	}
+	return info.ModTime(), nil
 }
 
 // renewCode touches the old compiled code files, which only wazero reads, at
