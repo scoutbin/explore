@@ -2,7 +2,9 @@ package app_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,8 +24,19 @@ func skippedParse(t *testing.T, stdout string) int {
 	return doc.Coverage.Skipped["parse"]
 }
 
+// slowGo is a source that takes the parser far longer than the tick of the
+// coarsest clock, so that a 1ns limit is reached on every platform.
+func slowGo() string {
+	var b strings.Builder
+	b.WriteString("package slow\n")
+	for i := 0; b.Len() < 256<<10; i++ {
+		fmt.Fprintf(&b, "func F%d(a, b int) int { return a + b*%d }\n", i, i)
+	}
+	return b.String()
+}
+
 func TestParsesThatHitTheTimeLimitAreRetried(t *testing.T) {
-	dir := fixture(t, nil)
+	dir := fixture(t, files{"slow.go": slowGo()})
 	deps := func(first, retry time.Duration) app.Deps {
 		return app.Deps{
 			Getwd: func() (string, error) { return dir, nil }, Home: "/nonexistent-home",
