@@ -140,7 +140,9 @@ func (s *session) newEngine(ctx context.Context) *engine.Engine {
 
 // extractSlow parses data with the longer limit of the retry. Retries run one
 // at a time, so that a file that ran out of time because the others were
-// parsing at once does not meet the same load again.
+// parsing at once does not meet the same load again. Its engine is separate, so
+// it also gets a grammar that another call was writing to the shared compiled
+// code directory at the same time, which Windows does not let a rename replace.
 func (s *session) extractSlow(ctx context.Context, l lang.Language, data []byte) (symbols.File, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -158,7 +160,7 @@ func (s *session) extract(ctx context.Context, eng *engine.Engine, l lang.Langua
 		return res, d, nil
 	}
 	res, err := eng.Extract(ctx, l, data)
-	if errors.Is(err, engine.ErrTimeout) {
+	if errors.Is(err, engine.ErrTimeout) || errors.Is(err, engine.ErrGrammar) {
 		res, err = s.extractSlow(ctx, l, data)
 	}
 	if errors.Is(err, engine.ErrGrammar) {
