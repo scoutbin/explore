@@ -159,7 +159,7 @@ type Cache struct {
 	dirty   bool
 	written int64 // bytes this call wrote, which Close adds to the usage record
 	codeDir string
-	codeMod time.Time // modification time of codeDir when the call got it
+	codeSig codeSignature // what codeDir held when the call got it
 	used    map[string]struct{}
 	langs   map[string][sha256.Size]byte
 }
@@ -199,9 +199,7 @@ func (c *Cache) CompiledDir() (string, error) {
 	}
 	c.mu.Lock()
 	c.codeDir = dir
-	if mod, err := dirModTime(dir); err == nil {
-		c.codeMod = mod
-	}
+	c.codeSig = signCode(dir)
 	c.mu.Unlock()
 	return dir, nil
 }
@@ -341,24 +339,36 @@ func (c *Cache) Close() {
 // call got it, which wazero does when it stores a module. Their size is not
 // known to the call, so it ends in a walk.
 func (c *Cache) compiledCode() bool {
-	mod, err := dirModTime(c.codeDir)
-	return err != nil || !mod.Equal(c.codeMod)
+	return signCode(c.codeDir) != c.codeSig
 }
 
-// dirModTime reads the modification time of dir through a handle. On Windows a
-// stat by path can return the time the parent directory cached, which lags
-// behind the changes made inside dir.
-func dirModTime(dir string) (time.Time, error) {
-	f, err := os.Open(dir)
-	if err != nil {
-		return time.Time{}, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return time.Time{}, err
-	}
-	return info.ModTime(), nil
+// codeSignature changes when a file in the compiled code directory is added,
+// removed, resized or replaced.
+type codeSignature struct {
+	files  int
+	size   int64
+	newest time.Time
+}
+
+// signCode reads the files themselves because the modification time of a
+// directory is not a reliable sign of a change inside it: on Windows it lags
+// behind, even when read through a handle.
+func signCode(dir string) codeSignature {
+	var sig codeSignature
+	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			sig.files++
+			sig.size += info.Size()
+			if info.ModTime().After(sig.newest) {
+				sig.newest = info.ModTime()
+			}
+		}
+		return nil
+	})
+	return sig
 }
 
 // renewCode touches the old compiled code files, which only wazero reads, at

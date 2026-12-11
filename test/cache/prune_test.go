@@ -107,9 +107,6 @@ func TestPruneWalksOnlyWhenTheCacheMayBeOverItsCap(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.compiled {
-				if err := os.Chtimes(code, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
-					t.Fatal(err)
-				}
 				write(t, filepath.Join(code, "module"), []byte("compiled"))
 			}
 			if tc.wrote {
