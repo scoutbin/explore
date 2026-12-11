@@ -1,5 +1,5 @@
-github.com/scoutbin/spine v0.0.0-20261211130449-22360fa38493 h1:7fuhhcmP6yB8LxDONQduSIS4J694dCL6fOt4Laz5kmM=
-github.com/scoutbin/spine v0.0.0-20261211130449-22360fa38493/go.mod h1:Lm3Y4mB6AUSg5CbpFkimmfI3P/4JpcLnu0xQpzsS0i4=
+github.com/scoutbin/spine v0.0.0-20261211134130-ee2f2bdfc95a h1:93LUsC6F8Ka/uK5qfBg3CnAIV94akCmvUzIeTBssWdA=
+github.com/scoutbin/spine v0.0.0-20261211134130-ee2f2bdfc95a/go.mod h1:Lm3Y4mB6AUSg5CbpFkimmfI3P/4JpcLnu0xQpzsS0i4=
 github.com/scoutbin/syntax v0.0.0-20261205163143-13b573afda69 h1:zjqDTQg+DPg7SFTh5RrXbpgoiukk0UBWRyy3voGoBB0=
 github.com/scoutbin/syntax v0.0.0-20261205163143-13b573afda69/go.mod h1:5LSzDkx3/D5RtQnOqC5XWliqI2WyPjCRTqO3GmFCEmw=
 github.com/tetratelabs/wazero v1.12.0 h1:DuWcpNu/FzgEXgGBDp8J1Spc+CWOvvtvVyjKlaZopYU=
