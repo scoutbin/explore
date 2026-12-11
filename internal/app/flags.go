@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,9 +70,7 @@ func (o options) flags(extra map[string]any) map[string]any {
 	if o.all {
 		m = map[string]any{"all": true}
 	}
-	for k, v := range extra {
-		m[k] = v
-	}
+	maps.Copy(m, extra)
 	if o.root != "" {
 		m["root"] = o.root
 	}
@@ -102,15 +101,15 @@ func (o options) carry(budget int) []string {
 	return args
 }
 
-// intFlag parses a string flag as a whole number of at least min.
-func intFlag(c *cli.Context, name string, min int) (int, error) {
-	return parseInt(name, c.String(name), min)
+// intFlag parses a string flag as a whole number of at least minimum.
+func intFlag(c *cli.Context, name string, minimum int) (int, error) {
+	return parseInt(name, c.String(name), minimum)
 }
 
-func parseInt(name, value string, min int) (int, error) {
+func parseInt(name, value string, minimum int) (int, error) {
 	n, err := strconv.Atoi(value)
-	if err != nil || n < min {
-		return 0, usage("--%s must be a whole number of at least %d, got %q", name, min, value)
+	if err != nil || n < minimum {
+		return 0, usage("--%s must be a whole number of at least %d, got %q", name, minimum, value)
 	}
 	return n, nil
 }

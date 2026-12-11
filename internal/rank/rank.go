@@ -174,10 +174,10 @@ func Files(q lex.Query, all []walk.File, o Options) []Result {
 
 func compareFiles(a, b Result) int {
 	return cmp.Or(
-		cmp.Compare(boolInt(a.prefixOnly()), boolInt(b.prefixOnly())),
+		cmp.Compare(BoolInt(a.prefixOnly()), BoolInt(b.prefixOnly())),
 		cmp.Compare(b.coverage, a.coverage),
 		cmp.Compare(b.named, a.named),
-		cmp.Compare(boolInt(a.lower), boolInt(b.lower)),
+		cmp.Compare(BoolInt(a.lower), BoolInt(b.lower)),
 		cmp.Compare(len(a.Path), len(b.Path)),
 		strings.Compare(a.Path, b.Path),
 	)
@@ -202,7 +202,7 @@ func sortResults(rs []Result) {
 }
 
 func compare(a, b Result) int {
-	if c := cmp.Or(cmp.Compare(boolInt(a.prefixOnly()), boolInt(b.prefixOnly())), cmp.Compare(a.Class, b.Class), cmp.Compare(a.Tier, b.Tier)); c != 0 {
+	if c := cmp.Or(cmp.Compare(BoolInt(a.prefixOnly()), BoolInt(b.prefixOnly())), cmp.Compare(a.Class, b.Class), cmp.Compare(a.Tier, b.Tier)); c != 0 {
 		return c
 	}
 	var c int
@@ -210,9 +210,9 @@ func compare(a, b Result) int {
 	case Definition:
 		sa, sb := Site{a.Path, a.Symbol}, Site{b.Path, b.Symbol}
 		c = cmp.Or(
-			cmp.Compare(boolInt(a.lower), boolInt(b.lower)),
+			cmp.Compare(BoolInt(a.lower), BoolInt(b.lower)),
 			cmp.Compare(a.typo, b.typo),
-			cmp.Compare(boolInt(!a.whole), boolInt(!b.whole)),
+			cmp.Compare(BoolInt(!a.whole), BoolInt(!b.whole)),
 			cmp.Compare(b.core+b.path, a.core+a.path),
 			cmp.Compare(b.path, a.path),
 			compareImportance(sa, sb),
@@ -223,7 +223,7 @@ func compare(a, b Result) int {
 		c = cmp.Or(
 			cmp.Compare(b.coverage, a.coverage),
 			cmp.Compare(a.prefix, b.prefix),
-			cmp.Compare(boolInt(a.lower), boolInt(b.lower)),
+			cmp.Compare(BoolInt(a.lower), BoolInt(b.lower)),
 			cmp.Compare(depth(a.Path), depth(b.Path)),
 		)
 	case Content:
@@ -231,13 +231,14 @@ func compare(a, b Result) int {
 			cmp.Compare(b.coverage, a.coverage),
 			cmp.Compare(a.prefix, b.prefix),
 			cmp.Compare(a.span, b.span),
-			cmp.Compare(boolInt(a.lower), boolInt(b.lower)),
+			cmp.Compare(BoolInt(a.lower), BoolInt(b.lower)),
 		)
 	}
 	return cmp.Or(c, strings.Compare(a.Path, b.Path), cmp.Compare(a.Start, b.Start), cmp.Compare(a.Line, b.Line))
 }
 
-func boolInt(b bool) int {
+// BoolInt orders false before true.
+func BoolInt(b bool) int {
 	if b {
 		return 1
 	}
@@ -255,7 +256,7 @@ type Site struct {
 // Best orders two definitions best first: code before tests, examples and
 // docs, exported before not, by kind, then the shallower and earlier path.
 func Best(a, b Site) int {
-	return cmp.Or(cmp.Compare(boolInt(Lower(a.Path)), boolInt(Lower(b.Path))), compareSites(a, b))
+	return cmp.Or(cmp.Compare(BoolInt(Lower(a.Path)), BoolInt(Lower(b.Path))), compareSites(a, b))
 }
 
 // compareImportance orders two definitions that match alike: exported before
@@ -263,8 +264,8 @@ func Best(a, b Site) int {
 // ones.
 func compareImportance(a, b Site) int {
 	return cmp.Or(
-		cmp.Compare(boolInt(!a.Symbol.Exported), boolInt(!b.Symbol.Exported)),
-		cmp.Compare(boolInt(Generated(a.Path)), boolInt(Generated(b.Path))),
+		cmp.Compare(BoolInt(!a.Symbol.Exported), BoolInt(!b.Symbol.Exported)),
+		cmp.Compare(BoolInt(Generated(a.Path)), BoolInt(Generated(b.Path))),
 	)
 }
 

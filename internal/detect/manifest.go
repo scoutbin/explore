@@ -2,6 +2,7 @@ package detect
 
 import (
 	"encoding/json"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -68,9 +69,6 @@ func readGoMod(dir string, data []byte) Manifest {
 			}
 		}
 	}
-	if m == nil {
-		return Manifest{}
-	}
 	return Manifest{Module: m}
 }
 
@@ -97,10 +95,7 @@ func readPackageJSON(dir string, data []byte) Manifest {
 	case json.Unmarshal(pkg.Bin, &single) == nil && single != "":
 		bins = []string{single}
 	case json.Unmarshal(pkg.Bin, &named) == nil:
-		for _, target := range named {
-			bins = append(bins, target)
-		}
-		slices.Sort(bins)
+		bins = slices.Sorted(maps.Values(named))
 	}
 	for _, b := range bins {
 		m.Targets = append(m.Targets, Target{"package.json bin", []string{path.Join(dir, b)}})

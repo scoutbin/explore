@@ -9,6 +9,7 @@ import (
 
 	"github.com/scoutbin/explore/internal/detect"
 	"github.com/scoutbin/explore/internal/output"
+	"github.com/scoutbin/explore/internal/rank"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
 	"github.com/scoutbin/spine/cli"
@@ -195,10 +196,10 @@ func (r similarRequest) search(ctx context.Context, s *session, eng *engine.Engi
 	hits := slices.Concat(found...)
 	slices.SortFunc(hits, func(a, b similarHit) int {
 		return cmp.Or(
-			-boolInt(a.identical)+boolInt(b.identical),
+			-rank.BoolInt(a.identical)+rank.BoolInt(b.identical),
 			cmp.Compare(b.score, a.score),
 			cmp.Compare(a.sym.Shape.Size, b.sym.Shape.Size),
-			boolInt(detect.IsTest(a.path))-boolInt(detect.IsTest(b.path)),
+			rank.BoolInt(detect.IsTest(a.path))-rank.BoolInt(detect.IsTest(b.path)),
 			strings.Compare(a.path, b.path),
 			cmp.Compare(a.sym.StartLine, b.sym.StartLine),
 		)

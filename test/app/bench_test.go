@@ -66,8 +66,7 @@ func benchColdWarm(b *testing.B, dir string, args ...string) {
 		// file scanner makes that first read slow, which is not a warm call.
 		runCached(b, dir, cacheDir, testBuild, args...)
 		runCached(b, dir, cacheDir, testBuild, args...)
-		b.ResetTimer()
-		for range b.N {
+		for b.Loop() {
 			runCached(b, dir, cacheDir, testBuild, args...)
 		}
 	})
@@ -189,8 +188,7 @@ func BenchmarkOutlinePopulatedCache(b *testing.B) {
 	dir, cacheDir := generatedModule(b), b.TempDir()
 	runCached(b, dir, cacheDir, testBuild, "map")
 	runCached(b, dir, cacheDir, testBuild, "outline", "area3/p37/f5.go")
-	b.ResetTimer()
-	for range b.N {
+	for b.Loop() {
 		runCached(b, dir, cacheDir, testBuild, "outline", "area3/p37/f5.go")
 	}
 }

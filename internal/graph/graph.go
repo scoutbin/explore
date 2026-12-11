@@ -176,7 +176,7 @@ func (x *index) goPackage(spec string) []string {
 }
 
 func (x *index) script(from, spec string) []string {
-	if spec == "." || spec == ".." || strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../") {
+	if isRelative(spec) {
 		return x.scriptFile(path.Join(path.Dir(from), spec))
 	}
 	for _, m := range x.mods {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -171,7 +172,7 @@ func (s *Schema) object(schema map[string]any, obj map[string]any, at string) er
 	if props == nil {
 		return nil
 	}
-	for _, name := range sortedKeys(obj) {
+	for _, name := range slices.Sorted(maps.Keys(obj)) {
 		sub, ok := props[name].(map[string]any)
 		if !ok {
 			return fmt.Errorf("%s: unexpected property %q", at, name)
@@ -181,15 +182,6 @@ func (s *Schema) object(schema map[string]any, obj map[string]any, at string) er
 		}
 	}
 	return nil
-}
-
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }
 
 func checkType(arg, v any) error {

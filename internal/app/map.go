@@ -508,7 +508,7 @@ func rankFiles(files []walk.File, facts []*fileFacts, mods []graph.Module) []map
 	slices.SortFunc(order, func(a, b int) int {
 		return cmp.Or(
 			cmp.Compare(graph.Quantize(score[b]), graph.Quantize(score[a])),
-			cmp.Compare(boolInt(rank.Lower(files[a].Path)), boolInt(rank.Lower(files[b].Path))),
+			cmp.Compare(rank.BoolInt(rank.Lower(files[a].Path)), rank.BoolInt(rank.Lower(files[b].Path))),
 			strings.Compare(files[a].Path, files[b].Path),
 		)
 	})
@@ -517,13 +517,6 @@ func rankFiles(files []walk.File, facts []*fileFacts, mods []graph.Module) []map
 		out = append(out, mapTop{Path: files[i].Path, Symbols: nonNil(facts[i].names()), partial: facts[i].partial})
 	}
 	return out
-}
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
 }
 
 func (r mapRequest) inputFlags() map[string]any {

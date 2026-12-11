@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -407,12 +408,8 @@ func (c *Cache) manifest() manifest {
 
 func (c *Cache) writeManifest() {
 	merged := make(manifest, len(c.loaded)+len(c.fresh))
-	for p, rec := range c.loaded {
-		merged[p] = rec
-	}
-	for p, rec := range c.fresh {
-		merged[p] = rec
-	}
+	maps.Copy(merged, c.loaded)
+	maps.Copy(merged, c.fresh)
 	if len(merged) > maxManifestEntries {
 		merged = c.fresh
 	}

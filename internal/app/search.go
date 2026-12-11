@@ -94,12 +94,10 @@ func parseEach[T any](ctx context.Context, s *session, eng *engine.Engine, files
 	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, f := range files {
 		sem <- struct{}{}
-		wg.Add(1)
-		go func() {
+		wg.Go(func() {
 			defer func() {
 				s.progress.Report(done.Add(1), int64(len(files)))
 				<-sem
-				wg.Done()
 			}()
 			res, why, err := s.parseStored(ctx, eng, f)
 			if res != nil {
@@ -122,7 +120,7 @@ func parseEach[T any](ctx context.Context, s *session, eng *engine.Engine, files
 			if err != nil {
 				errs = append(errs, err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	s.progress.Finish()
