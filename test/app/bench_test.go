@@ -3,8 +3,8 @@ package app_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -198,7 +198,11 @@ func BenchmarkOutlinePopulatedCache(b *testing.B) {
 // BenchmarkGoroot runs the commands on the Go standard library, 12,000 files,
 // where it is installed.
 func BenchmarkGoroot(b *testing.B) {
-	src := filepath.Join(runtime.GOROOT(), "src")
+	goroot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		b.Skipf("go env GOROOT: %v", err)
+	}
+	src := filepath.Join(strings.TrimSpace(string(goroot)), "src")
 	if _, err := os.Stat(src); err != nil {
 		b.Skipf("no Go source at %s", src)
 	}

@@ -50,8 +50,6 @@ func walked(files []rank.File, more ...string) []walk.File {
 	return out
 }
 
-var classNames = map[rank.Class]string{rank.Definition: "def", rank.Path: "path", rank.Content: "content"}
-
 // show writes a result as a short line that says what ranked where.
 func show(r rank.Result) string {
 	switch r.Class {
