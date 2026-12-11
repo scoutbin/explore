@@ -82,8 +82,11 @@ func TestReporterDrawing(t *testing.T) {
 	}
 }
 
-func TestReporterWithoutAWriterDrawsNothing(t *testing.T) {
+func TestReporterWithoutAWriterIsNilAndSafe(t *testing.T) {
 	r := progress.New(nil, time.Now, line)
+	if r != nil {
+		t.Fatalf("New(nil) = %v, want nil", r)
+	}
 	r.Report(1, 2)
 	r.Finish()
 }
