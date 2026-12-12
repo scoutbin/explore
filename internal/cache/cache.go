@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -31,13 +32,15 @@ const (
 	// prunes it.
 	DefaultMaxBytes = 512 << 20
 
-	// racyWindow is how long before a manifest is written a file must have
-	// changed for the manifest to be trusted about it. A file edited closer to
-	// it may share its stat with the edit that follows.
+	// racyWindow is how long before a call starts a file must have changed for
+	// the manifest to be trusted about it. A file edited closer to the stats
+	// of the call may share its stat with the edit that follows.
 	racyWindow = 2 * time.Second
 	// touchAfter is the age of a used file at which its modification time is
 	// renewed, which orders pruning by last use at the cost of one syscall per
-	// file and hour. The compiled code is renewed at most that often.
+	// file and hour. The compiled code is renewed at most that often. Entries
+	// are renewed only while the cache may be over half its cap, as far below
+	// it the order cannot matter before the next renewal.
 	touchAfter = time.Hour
 	// renewedName is the file in the compiled code directory whose modification
 	// time says when the code was last renewed.
@@ -153,6 +156,9 @@ type Cache struct {
 
 	loadOnce sync.Once
 	loaded   manifest // read-only once loaded
+
+	touchOnce sync.Once
+	touch     bool // whether used entries renew their modification time
 
 	mu      sync.Mutex
 	fresh   manifest // the records of this call
@@ -423,7 +429,7 @@ func (c *Cache) writeManifest() {
 	if len(merged) > maxManifestEntries {
 		merged = c.fresh
 	}
-	cutoff := time.Now().Add(-racyWindow).UnixNano()
+	cutoff := c.start.Add(-racyWindow).UnixNano()
 	for p, rec := range merged {
 		if rec.mtime > cutoff {
 			delete(merged, p)
@@ -447,7 +453,7 @@ func (c *Cache) read(p string) ([]byte, bool) {
 	if err != nil || len(data) > maxFileBytes {
 		return nil, false
 	}
-	if info, err := f.Stat(); err == nil && time.Since(info.ModTime()) > touchAfter {
+	if info, err := f.Stat(); err == nil && c.touching() && time.Since(info.ModTime()) > touchAfter {
 		now := time.Now()
 		os.Chtimes(p, now, now)
 	}
@@ -455,6 +461,16 @@ func (c *Cache) read(p string) ([]byte, bool) {
 	c.used[p] = struct{}{}
 	c.mu.Unlock()
 	return data, true
+}
+
+// touching reports whether used entries renew their modification time: when
+// the usage record says the cache may be over half its cap, or says nothing.
+func (c *Cache) touching() bool {
+	c.touchOnce.Do(func() {
+		size, ok := c.estimate(c.start)
+		c.touch = !ok || size > c.cfg.MaxBytes/2
+	})
+	return c.touch
 }
 
 func (c *Cache) manifestPath() string {
@@ -495,7 +511,10 @@ func ensurePrivate(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return checkPrivate(dir)
+	if err := checkPrivate(dir); err != nil {
+		return err
+	}
+	return restrict(dir)
 }
 
 // checkPrivate is ensurePrivate for a directory that is not created.
@@ -505,7 +524,7 @@ func checkPrivate(dir string) error {
 		return err
 	}
 	if !info.IsDir() || insecure(info) {
-		return ErrInsecure
+		return fmt.Errorf("%w: %s", ErrInsecure, dir)
 	}
 	return nil
 }

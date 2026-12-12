@@ -232,3 +232,45 @@ func TestCompiledCodeIsRenewedAtMostOncePerHour(t *testing.T) {
 		t.Error("a call within the hour walked the compiled code again")
 	}
 }
+
+func TestUsedEntriesAreRenewedOnlyNearTheCap(t *testing.T) {
+	now := time.Now()
+	testcases := []struct {
+		name string
+		// record is the usage record of the cache, as a function of its cap. Nil
+		// means there is none.
+		record      func(limit uint64) []byte
+		wantRenewed bool
+	}{
+		{name: "no record", record: nil, wantRenewed: true},
+		{name: "record far under the cap", record: func(uint64) []byte { return usageRecord(0, now) }, wantRenewed: false},
+		{name: "record at half the cap", record: func(l uint64) []byte { return usageRecord(l/2, now) }, wantRenewed: false},
+		{name: "record over half the cap", record: func(l uint64) []byte { return usageRecord(l/2+1, now) }, wantRenewed: true},
+		{name: "record from a walk long ago", record: func(uint64) []byte { return usageRecord(0, now.Add(-48*time.Hour)) }, wantRenewed: true},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			size := seedOld(t, dir, 1)
+			limit := 10 * size
+			if tc.record != nil {
+				write(t, filepath.Join(dir, "usage"), tc.record(uint64(limit)))
+			}
+			c, err := cache.Open(cache.Config{Dir: dir, Root: "/repo", Build: build, MaxBytes: limit})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := c.Get(goLang(t), cache.Sum([]byte("seed0"))); !ok {
+				t.Fatal("seeded entry is missing")
+			}
+			info, err := os.Stat(entries(t, dir)[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Close()
+			if renewed := time.Since(info.ModTime()) < time.Hour; renewed != tc.wantRenewed {
+				t.Errorf("entry renewed = %v, want %v", renewed, tc.wantRenewed)
+			}
+		})
+	}
+}

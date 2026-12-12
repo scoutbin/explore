@@ -468,6 +468,16 @@ func TestDirectoryPermissions(t *testing.T) {
 			if tc.ok != (err == nil) || (!tc.ok && !errors.Is(err, cache.ErrInsecure)) {
 				t.Fatalf("Open error = %v, want ok = %v", err, tc.ok)
 			}
+			if !tc.ok {
+				return
+			}
+			info, err := os.Lstat(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if perm := info.Mode().Perm(); perm != 0o700 {
+				t.Errorf("cache directory mode = %o, want 700", perm)
+			}
 		})
 	}
 }

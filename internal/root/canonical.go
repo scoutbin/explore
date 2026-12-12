@@ -16,7 +16,7 @@ func (r Root) Canonical(p string) string {
 		return p
 	}
 	if filepath.IsAbs(p) {
-		return canonical(filepath.Clean(p), "")
+		return canonical(filepath.Clean(p), r.Dir)
 	}
 	rel := filepath.Clean(p)
 	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
