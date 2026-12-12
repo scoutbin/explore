@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // MaxTerms is the most terms a query may have, so the terms a line matched fit
@@ -229,43 +230,39 @@ func classOf(r rune) class {
 // digits and at every character that is neither. An upper-case run keeps its
 // last letter for the next word, so HTTPServer is http and server.
 func Tokens(s string) []string {
-	rs := []rune(s)
 	var out []string
 	start := -1
-	flush := func(end int) {
-		if start >= 0 {
-			out = append(out, strings.ToLower(string(rs[start:end])))
+	prev := separator
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		c := classOf(r)
+		if start >= 0 && (c == separator || boundary(prev, c, s[i+n:])) {
+			out = append(out, strings.ToLower(s[start:i]))
 			start = -1
 		}
-	}
-	for i, r := range rs {
-		c := classOf(r)
-		if c == separator {
-			flush(i)
-			continue
-		}
-		if start >= 0 && boundary(rs, i, c) {
-			flush(i)
-		}
-		if start < 0 {
+		if start < 0 && c != separator {
 			start = i
 		}
+		prev = c
+		i += n
 	}
-	flush(len(rs))
+	if start >= 0 {
+		out = append(out, strings.ToLower(s[start:]))
+	}
 	return out
 }
 
-// boundary reports whether a token ends before rs[i], which has class c and
-// follows a character of the same token.
-func boundary(rs []rune, i int, c class) bool {
-	prev := classOf(rs[i-1])
+// boundary reports whether a token ends before a character of class c, which
+// follows a character of class prev in the same token; rest is the text after it.
+func boundary(prev, c class, rest string) bool {
 	switch {
 	case (prev == digit) != (c == digit):
 		return true
 	case prev == lower && c == upper:
 		return true
-	case prev == upper && c == upper && i+1 < len(rs):
-		return classOf(rs[i+1]) == lower
+	case prev == upper && c == upper && rest != "":
+		r, _ := utf8.DecodeRuneInString(rest)
+		return classOf(r) == lower
 	}
 	return false
 }
