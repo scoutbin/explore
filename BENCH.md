@@ -47,7 +47,7 @@ Percentages compare explore with the other tool. A negative number means explore
 | `explore refs ParseDuration`                        |       433 |    35 |    901 |
 | **Contents of net/http/server.go**                  |           |       |        |
 | `cat`                                               |         8 | 4,319 | 35,122 |
-| `rg '^func '`                                       |         10 |   162 |  2,441 |
+| `rg '^func '`                                       |        10 |   162 |  2,441 |
 | `explore outline`                                   |        30 |   117 |  1,500 |
 
 The cold call is a single run and the first of the series. Another run of the same build at a similar load took 7.1 s cold, so treat 13 s as an outlier rather than the typical cold cost.
