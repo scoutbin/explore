@@ -1,4 +1,4 @@
-"""Compare explore with ripgrep and grep on a repository.
+"""Compare explore with ripgrep, git grep and grep on a repository.
 
 usage: python3 -I scripts/bench/compare.py <explore-binary> <root> [stdlib|spine]
 
@@ -8,6 +8,8 @@ spine for the scoutbin spine repository.
 Each command runs five times; the median wall time is reported with the size
 of its stdout. Tokens are ceil(bytes / 4), the rule explore budgets with. The
 explore cache is redirected to a temporary directory, never the user's cache.
+git grep searches the tracked files of a git work tree, and every file with
+--no-index elsewhere.
 """
 
 import os
@@ -49,25 +51,41 @@ def xp(command, *args):
     return [XP, command, "--root", ROOT, *args]
 
 
+def in_work_tree():
+    p = subprocess.run(["git", "-C", ROOT, "rev-parse", "--is-inside-work-tree"], capture_output=True, text=True)
+    return p.stdout.strip() == "true"
+
+
+GIT_GREP = ["git", "grep", "-n"] if in_work_tree() else ["git", "grep", "--no-index", "-n"]
+
+
+def gg(*args):
+    return [*GIT_GREP, *args]
+
+
 STDLIB = [
     ("Definition of ParseDuration", [
         ("`rg ParseDuration`", ["rg", "-n", "ParseDuration"]),
         ("`rg 'func ParseDuration'`", ["rg", "-n", "func ParseDuration"]),
+        ("`git grep ParseDuration`", gg("ParseDuration")),
         ("`grep -rn ParseDuration`", ["/usr/bin/grep", "-rn", "ParseDuration", "."]),
         ("`explore find ParseDuration` (warm)", xp("find", "ParseDuration")),
         ("`explore find ParseDuration --no-cache`", xp("find", "ParseDuration", "--no-cache")),
     ]),
     ("Concept: read deadline", [
         ("`rg -i 'read.?deadline'`", ["rg", "-n", "-i", "read.?deadline"]),
+        ("`git grep -iE 'read.?deadline'`", gg("-i", "-E", "read.?deadline")),
         ("`explore find 'read deadline'`", xp("find", "read deadline")),
     ]),
     ("Literal: connection reset by peer", [
         ("`rg`", ["rg", "-n", "connection reset by peer"]),
+        ("`git grep`", gg("connection reset by peer")),
         ("`grep -rn`", ["/usr/bin/grep", "-rn", "connection reset by peer", "."]),
         ("`explore find --text`", xp("find", "--text", "connection reset by peer")),
     ]),
     ("Usages of ParseDuration", [
         ("`rg -w ParseDuration`", ["rg", "-n", "-w", "ParseDuration"]),
+        ("`git grep -w ParseDuration`", gg("-w", "ParseDuration")),
         ("`explore refs ParseDuration`", xp("refs", "ParseDuration")),
     ]),
     ("Contents of net/http/server.go", [
@@ -81,21 +99,25 @@ SPINE = [
     ("Definition of RunWithDefault", [
         ("`rg RunWithDefault`", ["rg", "-n", "RunWithDefault"]),
         ("`rg 'func RunWithDefault'`", ["rg", "-n", "func RunWithDefault"]),
+        ("`git grep RunWithDefault`", gg("RunWithDefault")),
         ("`grep -rn RunWithDefault`", ["/usr/bin/grep", "-rn", "RunWithDefault", "."]),
         ("`explore find RunWithDefault` (warm)", xp("find", "RunWithDefault")),
         ("`explore find RunWithDefault --no-cache`", xp("find", "RunWithDefault", "--no-cache")),
     ]),
     ("Concept: usage error", [
         ("`rg -i 'usage.?err'`", ["rg", "-n", "-i", "usage.?err"]),
+        ("`git grep -iE 'usage.?err'`", gg("-i", "-E", "usage.?err")),
         ("`explore find 'usage error'`", xp("find", "usage error")),
     ]),
     ("Literal: unknown flag", [
         ("`rg`", ["rg", "-n", "unknown flag"]),
+        ("`git grep`", gg("unknown flag")),
         ("`grep -rn`", ["/usr/bin/grep", "-rn", "unknown flag", "."]),
         ("`explore find --text`", xp("find", "--text", "unknown flag")),
     ]),
     ("Usages of usageErr", [
         ("`rg -w usageErr`", ["rg", "-n", "-w", "usageErr"]),
+        ("`git grep -w usageErr`", gg("-w", "usageErr")),
         ("`explore refs usageErr`", xp("refs", "usageErr")),
     ]),
     ("Contents of internal/devcmd/devcmd.go", [
