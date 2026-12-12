@@ -7,8 +7,10 @@ import (
 )
 
 // maxDirHandles bounds the open directory handles of an OSFS. It exceeds the
-// worker count of any caller, so workers reading neighbouring files share one.
-const maxDirHandles = 64
+// worker count of any caller, so workers reading neighbouring files share one,
+// and leaves room for the parents of their directories, so that a reopen does
+// not climb the path again.
+const maxDirHandles = 256
 
 // dirHandles keeps the most recently used directories open, so that opening a
 // file costs one lookup in its directory, not one per component of its path.

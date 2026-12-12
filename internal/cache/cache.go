@@ -449,11 +449,15 @@ func (c *Cache) read(p string) ([]byte, bool) {
 		return nil, false
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
-	if err != nil || len(data) > maxFileBytes {
+	info, err := f.Stat()
+	if err != nil || info.Size() > maxFileBytes {
 		return nil, false
 	}
-	if info, err := f.Stat(); err == nil && c.touching() && time.Since(info.ModTime()) > touchAfter {
+	data := make([]byte, info.Size())
+	if _, err := io.ReadFull(f, data); err != nil {
+		return nil, false
+	}
+	if c.touching() && time.Since(info.ModTime()) > touchAfter {
 		now := time.Now()
 		os.Chtimes(p, now, now)
 	}
