@@ -40,6 +40,9 @@ type Options struct {
 	// in the fields of f, and the language for a listed file. A known file is
 	// judged without being read. It runs on several goroutines at once.
 	Known func(f File) (v Verdict, lang string, ok bool)
+	// Read sees the text of each file the walk read and listed, which it must
+	// not keep. It runs on several goroutines at once.
+	Read func(f File, data []byte)
 }
 
 // File is a searchable file.
@@ -99,7 +102,7 @@ type Result struct {
 // dangling, loops or leaves the root is left out.
 func Walk(r root.Root, fsys FS, o Options) (Result, error) {
 	w := &walker{
-		root: r, fsys: fsys, known: o.Known,
+		root: r, fsys: fsys, known: o.Known, read: o.Read,
 		include: parse(o.Include), exclude: parse(o.Exclude),
 		max:  cmpOr(o.MaxFiles, MaxFiles),
 		memo: map[string]hideState{}, seen: map[string]bool{},
@@ -144,6 +147,7 @@ type walker struct {
 	fsys             FS
 	include, exclude *ignore.Rules
 	known            func(File) (Verdict, string, bool)
+	read             func(File, []byte)
 	max              int
 	memo             map[string]hideState
 	seen             map[string]bool

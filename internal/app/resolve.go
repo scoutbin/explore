@@ -93,7 +93,7 @@ func (r *resolver) walk() (walk.Result, error) {
 	if r.walked != nil {
 		return *r.walked, nil
 	}
-	res, err := r.s.walk(walk.Options{})
+	res, err := r.s.searchWalk(walk.Options{})
 	if err != nil {
 		return res, err
 	}

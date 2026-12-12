@@ -79,7 +79,7 @@ func (a *app) refs(c *cli.Context) error {
 // search returns the sites of the target, file by file in the order of refs.Order
 // and in line order within a file.
 func (r refsRequest) search(ctx context.Context, s *session, eng *engine.Engine, set *searchSet) ([]usageSite, error) {
-	m := scan.Matcher{Needles: []string{r.target.Needle()}}
+	m := scan.Matcher{Needles: []string{r.target.Needle()}, Index: s.index()}
 	found, res, err := scan.Inspect(ctx, s.fsys, set.files, m, func(f walk.File, data []byte) usageFile {
 		parsed, ok := s.parse(ctx, eng, f, data)
 		if !ok {

@@ -359,7 +359,7 @@ func (r mapRequest) entryPoints(ctx context.Context, s *session, files []walk.Fi
 		if rule.Needle != "" {
 			needles = []string{rule.Needle}
 		}
-		hits, _, err := scan.Inspect(ctx, s.fsys, candidates, scan.Matcher{Needles: needles},
+		hits, _, err := scan.Inspect(ctx, s.fsys, candidates, scan.Matcher{Needles: needles, Index: s.index()},
 			func(_ walk.File, data []byte) int { return rule.Line(data) })
 		if err != nil {
 			return nil, 0, err

@@ -156,6 +156,9 @@ func (w *walker) look(buf *bytes.Buffer, c candidate) (inspected, error) {
 	if l, ok := lang.Detect(path.Base(c.rel), data[:min(len(data), 256)]); ok {
 		file.Lang = l.ID
 	}
+	if w.read != nil {
+		w.read(file, data)
+	}
 	return inspected{file, Listed}, nil
 }
 

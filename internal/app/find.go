@@ -107,6 +107,7 @@ func (a *app) find(c *cli.Context) error {
 		return err
 	}
 	defer s.Close()
+	matcher.Index = s.index()
 	set, err := s.searchSet(req.paths, fl)
 	if err != nil {
 		return err

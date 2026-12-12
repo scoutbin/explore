@@ -160,14 +160,21 @@ type Cache struct {
 	touchOnce sync.Once
 	touch     bool // whether used entries renew their modification time
 
-	mu      sync.Mutex
-	fresh   manifest // the records of this call
-	dirty   bool
-	written int64 // bytes this call wrote, which Close adds to the usage record
-	codeDir string
-	codeSig codeSignature // what codeDir held when the call got it
-	used    map[string]struct{}
-	langs   map[string][sha256.Size]byte
+	sumOnce        sync.Once
+	loadedSums     summaries // read-only once loaded
+	loadedSumBytes int64
+
+	mu    sync.Mutex
+	fresh manifest // the records of this call
+	dirty bool
+	// freshSums are the summaries this call kept, of freshSumBytes in all.
+	freshSums     summaries
+	freshSumBytes int64
+	written       int64 // bytes this call wrote, which Close adds to the usage record
+	codeDir       string
+	codeSig       codeSignature // what codeDir held when the call got it
+	used          map[string]struct{}
+	langs         map[string][sha256.Size]byte
 }
 
 // Open creates the directory when needed and checks that it is private to the
@@ -181,7 +188,7 @@ func Open(cfg Config) (*Cache, error) {
 	}
 	return &Cache{
 		cfg: cfg, start: time.Now(),
-		fresh: manifest{}, used: map[string]struct{}{}, langs: map[string][sha256.Size]byte{},
+		fresh: manifest{}, freshSums: summaries{}, used: map[string]struct{}{}, langs: map[string][sha256.Size]byte{},
 	}, nil
 }
 
@@ -318,9 +325,9 @@ func (c *Cache) Remember(f walk.File, d Digest) {
 	c.dirty = true
 }
 
-// Close writes the manifest when this call changed it. When this call wrote to
-// the cache, it prunes the cache if it may be over its size cap. A call that
-// wrote nothing leaves the cache as it is.
+// Close writes the manifest and the summaries when this call changed them. When
+// this call wrote to the cache, it prunes the cache if it may be over its size
+// cap. A call that wrote nothing leaves the cache as it is.
 func (c *Cache) Close() {
 	if c == nil {
 		return
@@ -330,6 +337,9 @@ func (c *Cache) Close() {
 	defer c.mu.Unlock()
 	if c.dirty {
 		c.writeManifest()
+	}
+	if c.freshSums.worthWriting(c.freshSumBytes, c.loadedSumBytes) {
+		c.writeSummaries()
 	}
 	compiled := false
 	if c.codeDir != "" {

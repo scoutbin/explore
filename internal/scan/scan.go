@@ -71,6 +71,9 @@ type Matcher struct {
 	// Line returns the terms a line holds and which of them only as a prefix.
 	// The terms are zero when the line is not a hit.
 	Line func(line []byte) (terms, prefix uint64)
+	// Index, when set, keeps the summaries by which a file that cannot hold a
+	// needle is skipped unread.
+	Index Index
 }
 
 // Search finds the hit lines of files, which come from a walk of fsys.
@@ -106,7 +109,8 @@ func Inspect[T any](ctx context.Context, fsys fs.FS, files []walk.File, m Matche
 		val  T
 		ok   bool
 	}
-	skipped, unread, err := each(ctx, fsys, files, func(w *worker, f walk.File, data []byte) found {
+	sel := selector{index: m.Index, needles: needles, joined: joined}
+	skipped, unread, err := each(ctx, fsys, files, sel, func(w *worker, f walk.File, data []byte) found {
 		if !w.has(data, needles, joined) {
 			return found{}
 		}
@@ -142,7 +146,7 @@ func Inspect[T any](ctx context.Context, fsys fs.FS, files []walk.File, m Matche
 func Candidates(ctx context.Context, fsys fs.FS, files []walk.File, needles []string) ([]walk.File, walk.Skipped, error) {
 	want := toBytes(needles)
 	var out []walk.File
-	skipped, _, err := each(ctx, fsys, files, func(w *worker, _ walk.File, data []byte) bool {
+	skipped, _, err := each(ctx, fsys, files, selector{}, func(w *worker, _ walk.File, data []byte) bool {
 		return w.has(data, want, nil)
 	}, func(f walk.File, ok bool) bool {
 		if ok {
@@ -190,6 +194,27 @@ func (w *worker) holds(data []byte, needles [][]byte) bool {
 type worker struct {
 	buf   bytes.Buffer
 	lower []byte
+	bits  []byte
+}
+
+// selector skips the files whose summary in index says they hold none of
+// needles and joined, and keeps the summary of the files it reads.
+type selector struct {
+	index           Index
+	needles, joined [][]byte
+}
+
+// skips reports whether f cannot hold a needle, by its summary. ok is false
+// when the index has no summary of f, which reading f then makes.
+func (s selector) skips(f walk.File) (skip, ok bool) {
+	if s.index == nil || len(s.needles) == 0 {
+		return false, true
+	}
+	summary, ok := s.index.Summary(f)
+	if !ok {
+		return false, false
+	}
+	return !mayHold(summary, s.needles) && !mayHold(summary, s.joined), true
 }
 
 // has reports whether data holds a needle, ignoring case, or a joined word
@@ -231,6 +256,8 @@ type reason uint8
 
 const (
 	readable reason = iota
+	// unheld is a file whose summary says it holds no needle, left unread.
+	unheld
 	gone
 	tooBig
 	notUTF8
@@ -270,7 +297,7 @@ func (w *worker) load(fsys fs.FS, name string) ([]byte, reason, error) {
 // each runs work on the text of every file that can still be searched, in
 // parallel, and hands the values to consume in the order of files. It stops
 // when consume returns false. The first read error ends the call.
-func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*worker, walk.File, []byte) T, consume func(walk.File, T) bool) (walk.Skipped, []walk.File, error) {
+func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, sel selector, work func(*worker, walk.File, []byte) T, consume func(walk.File, T) bool) (walk.Skipped, []walk.File, error) {
 	type outcome struct {
 		val T
 		why reason
@@ -299,6 +326,11 @@ func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*
 					if i >= len(chunk) {
 						return
 					}
+					skip, summarized := sel.skips(chunk[i])
+					if skip {
+						outs[i] = outcome{why: unheld}
+						continue
+					}
 					data, why, err := w.load(fsys, chunk[i].Path)
 					if err != nil {
 						errs[wi] = err
@@ -307,6 +339,9 @@ func each[T any](ctx context.Context, fsys fs.FS, files []walk.File, work func(*
 					}
 					o := outcome{why: why}
 					if why == readable {
+						if !summarized {
+							sel.index.Keep(chunk[i], w.summarize(data))
+						}
 						o.val = work(w, chunk[i], data)
 					}
 					outs[i] = o

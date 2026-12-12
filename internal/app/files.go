@@ -21,6 +21,7 @@ import (
 	"github.com/scoutbin/explore/internal/output"
 	"github.com/scoutbin/explore/internal/progress"
 	"github.com/scoutbin/explore/internal/root"
+	"github.com/scoutbin/explore/internal/scan"
 	"github.com/scoutbin/explore/internal/text"
 	"github.com/scoutbin/explore/internal/walk"
 	"github.com/scoutbin/syntax/engine"
@@ -111,6 +112,23 @@ func (s *session) Close() {
 	}
 	s.cache.Close()
 	s.fsys.Close()
+}
+
+// index is what lets a search skip files unread, which needs a cache.
+func (s *session) index() scan.Index {
+	if s.cache == nil {
+		return nil
+	}
+	return s.cache
+}
+
+// searchWalk is walk for a call that searches the files it lists. The walk
+// keeps the summary of each file it reads, which lets the search skip it.
+func (s *session) searchWalk(o walk.Options) (walk.Result, error) {
+	if s.cache != nil {
+		o.Read = func(f walk.File, data []byte) { s.cache.Keep(f, scan.Summarize(data)) }
+	}
+	return s.walk(o)
 }
 
 // walk lists the files of the root like walk.Walk. With a cache, files whose
